@@ -1452,6 +1452,7 @@ void Simulation::ionizeAnalytic(Particle& p, double x0, double y0, double z0, do
       e.Zi = 0;
       e.x = x0 + vx * tb; e.y = y0 + vy * tb; e.z = z0 + vz * tb;
       e.zeta = zeta0 - (1.0 - vz) * tb;
+      e.Zi = analyticStrongest(an, e.x, e.y, e.z, e.z - e.zeta);  // tag: the pulse that freed it
       const double hr = e.zeta - zeta1;  // rest of the path in zeta
       if (hr > 0.0) {
         const double ge = gammaOf(e), te = hr * ge / (ge - e.uz);

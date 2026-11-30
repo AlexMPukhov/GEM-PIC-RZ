@@ -329,6 +329,9 @@ The ionization rate (ADK, as for `ion` blocks) is integrated over the sub-steps;
 the event inside the path (at the phase of the carrier), at rest relative to the ion, and pushed in the grid field
 and the pulses to the end of the half-cell. Elsewhere nothing changes (results without `analytic_laser` blocks are
 bit-identical to before).
+Freed electrons carry the pulse that freed them (the block with the largest |E| at the birth point; 0 for electrons
+freed by the grid field alone): dataset `/particles/beam/pulse` of the HDF5 files (1 + index of the block), e.g. to
+separate the electrons of several spots from those that the wake itself ionizes.
 
 ```
 analytic_laser { a0 = 0.03; wavelength = 266 nm; waist = 0.5 um; tau_fwhm = 10 fs
@@ -966,6 +969,7 @@ p = FromOpenPMDProfile("diag/lasy/laser_00200.h5", "laserEnvelope")
 | `/fields/Ephi`, `Br`, `Ez` | [M+1][Nz+1][Nr] | complex modes on the centres |
 | `/densities/ne_over_n0`, `Zni_over_n0` | [Nz][Nr] | electron density and ion charge density / n0 (m = 0), half-cells × centres |
 | `/particles/beam/x`, `y`, `z`, `zeta`, `ux`, `uy`, `uz`, `charge`, `species` | [Np] | beam list: bunches and trapped particles (species as in `beam_NNNNN.txt`; attribute `bunch_names`) |
+| `/particles/beam/pulse` | [Np] | (with `analytic_laser` blocks) electrons freed by field ionization: 1 + index of the block that freed them (the largest field at the birth), 0 if freed by the grid field alone |
 | `/input_deck` | string | the deck after command-line overrides |
 
 - **Mode convention:** F(r, φ) = F₀(r) + 2 Re Σₘ Fₘ(r) e^{imφ}.

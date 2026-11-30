@@ -495,6 +495,7 @@ GEM_HD inline void ionizeAnalytic(const Params& P, Particle& p, double x0, doubl
       e.Zi = 0;
       e.x = x0 + vx * tb; e.y = y0 + vy * tb; e.z = z0 + vz * tb;
       e.zeta = zeta0 - (1.0 - vz) * tb;
+      e.Zi = analyticStrongest(P.an, e.x, e.y, e.z, e.z - e.zeta);  // tag: the pulse that freed it
       const double hr = e.zeta - zeta1;
       if (hr > 0.0) {
         const EB fb{bb * f1.Ex + ab * f0.Ex, bb * f1.Ey + ab * f0.Ey, bb * f1.Ez + ab * f0.Ez,

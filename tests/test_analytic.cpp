@@ -177,6 +177,18 @@ static int unit() {
             "%.2e a0", nb, h, emax / a0);
     }
   }
+  // tag of a freed electron: the pulse with the largest |E| at the birth point (two spots 20 apart along z)
+  {
+    const double f1[3] = {0, 0, 0}, f2[3] = {0, 0, 20}, kh[3] = {1, 0, 0}, e[3] = {0, 1, 0};
+    const AnalyticPulseV Pp[2] = {pulse(3.0, 0.01, 2.0, 5.0, f1, kh, e, 0.0, 0.0),
+                                  pulse(3.0, 0.01, 2.0, 5.0, f2, kh, e, 0.0, 0.0)};
+    AnalyticV A;
+    A.n = 2; A.p = Pp;
+    const int a = analyticStrongest(A, 0.1, 0.2, 0.5, 0.05), b = analyticStrongest(A, 0.1, 0.2, 19.0, 0.05),
+              c = analyticStrongest(A, 0.1, 0.2, 10.0, 200.0);
+    check(a == 1 && b == 2 && c == 0, "tag of the freed electron: pulse %.0f at spot 1, %.0f at spot 2, %.0f far from both",
+          a, b, c);
+  }
   // 4. relativistic electron crossing a side pulse on the beam list vs RK4
   {
     const double k = 3.0, a0 = 0.5, w0 = 5.0, T = 6.0;

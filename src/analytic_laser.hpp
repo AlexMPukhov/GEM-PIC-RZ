@@ -105,6 +105,20 @@ GEM_HD inline void addAnalytic(const AnalyticV& A, double x, double y, double z,
   for (int k = 0; k < A.n; ++k) analyticPulse(A.p[k], x, y, z, t, F);
 }
 
+// tag of an electron freed at (x, y, z, t): 1 + the index of the pulse with the largest |E| there (0: none). Stored in
+// Particle::Zi of the freed electron (unused for electrons) and written with the beam list (HDF5 /particles/beam/pulse)
+GEM_HD inline int analyticStrongest(const AnalyticV& A, double x, double y, double z, double t) {
+  int best = 0;
+  double e2 = 0.0;
+  for (int k = 0; k < A.n; ++k) {
+    EB F{};
+    analyticPulse(A.p[k], x, y, z, t, F);
+    const double v = F.Ex * F.Ex + F.Ey * F.Ey + F.Ez * F.Ez;
+    if (v > e2) { e2 = v; best = k + 1; }
+  }
+  return best;
+}
+
 // 0 if no pulse can act on a particle at (x, y, z, t) with velocity v during the time dt; else the number of
 // sub-steps that resolve the field along the path: spp per carrier period of the Doppler-shifted phase
 // k (1 - v.k^), plus the envelope (1/T) and the crossing of the spot (|v| / w0)
