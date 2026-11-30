@@ -446,6 +446,8 @@ struct NumericsConfig {
   double beam_smooth_length = 0.0;  // radial smoothing of the beam current (as plasma.smooth_length); 0: off
   int beam_filter = 1;       // (1,2,1) filter passes along zeta on the beam current (Nyquist Cherenkov)
   double trap_gamma = 0.0;       // ... and only if its gamma is at least this (0: any gamma)
+  double trap_gamma_ion = -1.0;  // the same for ionization electrons (< 0 in the deck: = trap_gamma)
+  bool ionized_source_weight = false;  // stream deposit of ionization electrons x n(zmid - D)/n(zmid) (particles.hpp)
   double trap_advance = 1.0;     // a streaming particle leaves its level after advancing this many steps in z
   double theta = 0.5;            // implicitness of the R update in s (0.5: trapezoid)
   double theta_stiff = 0.0;      // per-mode implicitness theta_k -> 1 for c h dz |lambda_k| >> 1 (FieldSolver); 0: off

@@ -1689,6 +1689,9 @@ void readNumerics(const Block& b, const Deck& d, const Units& u, NumericsConfig&
   if (!(N.trap_advance >= 1.0)) r.failKey("trap_advance", "must be >= 1 (in steps dz)");
   N.trap_gamma = r.num("trap_gamma", Dim::None, N.trap_gamma);
   if (!(N.trap_gamma >= 0.0)) r.failKey("trap_gamma", "must be >= 0");
+  N.trap_gamma_ion = r.num("trap_gamma_ion", Dim::None, N.trap_gamma_ion);
+  if (N.trap_gamma_ion < 0.0) N.trap_gamma_ion = N.trap_gamma;
+  N.ionized_source_weight = r.flag("ionized_source_weight", N.ionized_source_weight);
   N.theta = r.num("theta", Dim::None, N.theta);
   if (!(N.theta >= 0.5 && N.theta <= 1.0)) r.failKey("theta", "must be in [0.5, 1]");
   N.theta_stiff = r.num("theta_stiff", Dim::None, N.theta_stiff);
@@ -2363,9 +2366,13 @@ std::string Config::summary() const {
     line("checkpoints: every %d steps (keep %d)%s", output.checkpoint_every, output.checkpoint_keep,
          output.walltime_hours > 0 ? (", stop at " + std::to_string(output.walltime_hours) + " h wall time").c_str()
                                    : "");
-  if (numerics.trap_gamma > 0)
-    line("trapping: a streaming particle goes to the beam list only with gamma >= %.4g (numerics.trap_gamma)",
-         numerics.trap_gamma);
+  if (numerics.trap_gamma > 0 || numerics.trap_gamma_ion > 0)
+    line("trapping: a streaming particle goes to the beam list only with gamma >= %.4g (numerics.trap_gamma), "
+         "an ionization electron with gamma >= %.4g (numerics.trap_gamma_ion)",
+         numerics.trap_gamma, numerics.trap_gamma_ion);
+  if (numerics.ionized_source_weight)
+    line("ionization electrons: stream deposit weighted with the atom density upstream, n(zmid - D)/n(zmid) "
+         "(numerics.ionized_source_weight)");
   if (numerics.theta_stiff > 0 || numerics.beam_consistent)
     line("beam self-fields: theta per radial mode %s, consistent beam sources %s",
          numerics.theta_stiff > 0 ? ("on (theta_stiff = " + std::to_string(numerics.theta_stiff) + ")").c_str() : "off",

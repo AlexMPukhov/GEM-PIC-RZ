@@ -180,6 +180,8 @@ struct Params {
   int consistent;    // numerics.beam_consistent
   double trapExtra;  // (trap_advance - 1) * Delta: advance in z beyond s^1 before a particle leaves the level
   double trapGamma;  // and only if its gamma is at least this (numerics.trap_gamma; 0: any)
+  double trapGammaIon;  // the same for ionization electrons (numerics.trap_gamma_ion)
+  SourceV src;         // numerics.ionized_source_weight: table of this level (Simulation::sourceTable)
   ZetaView zv;   // longitudinal grid
   const int* cls;  // matrix class of slice n (FieldSolver::classOf)
   ExternalV ext;   // external fields (undulators)
@@ -576,7 +578,7 @@ GEM_HD inline void pushStream(const Params& P, const FieldsV& F, const CurrV& C,
   double ux, uy, uz, vx, vy, vz, dt, zeta_end = zn;
   if (na > 0) {  // sub-steps with the analytic pulses
     StreamResult o;
-    analyticStreamPush(P.an, p, f, hl, na, sTrap, P.trapGamma, o);
+    analyticStreamPush(P.an, p, f, hl, na, sTrap, trapGammaOf(p.sp, P.trapGamma, P.trapGammaIon), o);
     ux = o.ux; uy = o.uy; uz = o.uz; vx = o.vx; vy = o.vy; vz = o.vz; dt = o.dt;
     if (o.trapped) { zeta_end = o.zeta; p.status = 1; }
   } else {
@@ -588,7 +590,7 @@ GEM_HD inline void pushStream(const Params& P, const FieldsV& F, const CurrV& C,
     boris(ux, uy, uz, f, p.qm, dt);
     g1 = sqrt(1.0 + ux * ux + uy * uy + uz * uz);
     vx = 0.5 * (p.ux / g0 + ux / g1); vy = 0.5 * (p.uy / g0 + uy / g1); vz = 0.5 * (p.uz / g0 + uz / g1);
-    if (p.z + vz * dt >= sTrap && g1 >= P.trapGamma) {
+    if (p.z + vz * dt >= sTrap && g1 >= trapGammaOf(p.sp, P.trapGamma, P.trapGammaIon)) {
       const double dtp = fmax(0.0, (sTrap - p.z) / fmax(vz, 1e-3));
       ux = p.ux; uy = p.uy; uz = p.uz;
       boris(ux, uy, uz, f, p.qm, dtp);
@@ -605,7 +607,8 @@ GEM_HD inline void pushStream(const Params& P, const FieldsV& F, const CurrV& C,
   p.z = (p.status == 1) ? s1 : p.z + vz * dt;
   p.ux = ux; p.uy = uy; p.uz = uz;
   p.zeta = zeta_end;
-  deposit<Atomic>(P, C, kdep, n, 1.0, 0.5 * (xo + p.x), 0.5 * (yo + p.y), vx, vy, vz, p.q * dt / P.Delta, ion);
+  const double sw = sourceWeight(P.src, p.sp, p.id, zo + 0.5 * vz * dt);  // numerics.ionized_source_weight
+  deposit<Atomic>(P, C, kdep, n, 1.0, 0.5 * (xo + p.x), 0.5 * (yo + p.y), vx, vy, vz, sw * p.q * dt / P.Delta, ion);
   if (hypot(p.x, p.y) >= P.rWall) p.status = 2;  // r_max, or the wall
   if (ionizing && p.status == 0) ionize(P, p, norm3(f1), norm3(f0), dt, Z);
   if (ionizingAn && p.status == 0) ionizeAnalytic(P, p, xo, yo, zo, zetao, vx, vy, vz, dt, na, f1, f0, zn, Z);
@@ -1690,6 +1693,8 @@ Engine::Engine(Simulation& s) : sim(s), st((par::initDevice(), new EngineState))
   P.rWall = sim.rWall;
   P.trapExtra = (sim.cfg.numerics.trap_advance - 1.0) * sim.Delta;
   P.trapGamma = sim.cfg.numerics.trap_gamma;
+  P.trapGammaIon = sim.cfg.numerics.trap_gamma_ion;
+  P.src = sim.src;
   P.theta = sim.cfg.numerics.theta;
   P.zv = ZetaView{Nz, sim.zg.uniform ? 1 : 0, sim.zg.h, E.zz.data(), E.zhs.data(), E.zzc.data(), E.zwlo.data(),
                   E.zwhi.data()};
@@ -1809,6 +1814,8 @@ void Engine::step() {
   E.P.Delta = sim.Delta;
   E.P.trapExtra = (sim.cfg.numerics.trap_advance - 1.0) * sim.Delta;
   E.P.trapGamma = sim.cfg.numerics.trap_gamma;
+  E.P.trapGammaIon = sim.cfg.numerics.trap_gamma_ion;
+  E.P.src = sim.src;
   E.P.rWall = sim.rWall;
   E.P.theta = sim.cfg.numerics.theta;
   if (sim.solver.version() != E.triVersion) E.uploadMatrices(sim.solver, E.P.M);
@@ -2740,6 +2747,8 @@ void Engine::pushBeams(std::vector<Particle>& ps, double lowZ, double wMean, std
   E.P.Delta = sim.Delta;
   E.P.trapExtra = (sim.cfg.numerics.trap_advance - 1.0) * sim.Delta;
   E.P.trapGamma = sim.cfg.numerics.trap_gamma;
+  E.P.trapGammaIon = sim.cfg.numerics.trap_gamma_ion;
+  E.P.src = sim.src;
   E.P.rWall = sim.rWall;
   E.P.theta = sim.cfg.numerics.theta;  const Params P = E.P;
   const size_t n = ps.size();
@@ -2770,6 +2779,8 @@ void Engine::depositBeams(const std::vector<Particle>& ps, Curr which) {
   E.P.Delta = sim.Delta;
   E.P.trapExtra = (sim.cfg.numerics.trap_advance - 1.0) * sim.Delta;
   E.P.trapGamma = sim.cfg.numerics.trap_gamma;
+  E.P.trapGammaIon = sim.cfg.numerics.trap_gamma_ion;
+  E.P.src = sim.src;
   E.P.theta = sim.cfg.numerics.theta;  const Params P = E.P;
   const size_t n = ps.size();
   if (n == 0) return;
@@ -2861,6 +2872,8 @@ void Engine::marchBlock(const BlockMarch& bm) {
   E.P.Delta = sim.Delta;
   E.P.trapExtra = (sim.cfg.numerics.trap_advance - 1.0) * sim.Delta;
   E.P.trapGamma = sim.cfg.numerics.trap_gamma;
+  E.P.trapGammaIon = sim.cfg.numerics.trap_gamma_ion;
+  E.P.src = sim.src;
   E.P.rWall = sim.rWall;
   E.P.theta = sim.cfg.numerics.theta;
   if (sim.solver.version() != E.triVersion) E.uploadMatrices(sim.solver, M);

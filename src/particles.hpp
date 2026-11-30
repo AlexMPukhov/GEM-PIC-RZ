@@ -95,4 +95,36 @@ GEM_HD inline void vay(double& ux, double& uy, double& uz, const EB& f, double q
 
 GEM_HD inline double gammaOf(const Particle& p) { return sqrt(1.0 + p.ux * p.ux + p.uy * p.uy + p.uz * p.uz); }
 
+// ---------------------------------------------------------------- ionization electrons near trapping
+// A streaming macroparticle stands for the plasma of one level step Delta, and the slice march assumes that every
+// level brings the same particles again (the quasi-static stream: the density piles up as 1/(1 - v_z)). For an
+// electron that has advanced D = z - s^0 in z since the level start, the copies that would sit at the plane come
+// from the source at z - D; for a source that changes on the scale of D (an ionizing spot, a thin dopant layer) the
+// pile-up then overcounts the charge. numerics.ionized_source_weight multiplies the stream deposit of an ionization
+// electron born in this level by n_s(zmid - D) / n_s(zmid) (n_s: atom density of its ion block at the level centre
+// zmid = s^0 + Delta/2, tabulated at D = k Delta, k < SOURCE_K, linear in between, the last value beyond).
+constexpr int SOURCE_K = 8;
+constexpr int SOURCE_MAX_IONS = 10;  // ion blocks (species -20 ... -29)
+struct SourceV {
+  int on = 0;                       // numerics.ionized_source_weight
+  unsigned long long key = 0;       // id >> 32 of the particles loaded in this level (step + 1)
+  double s0 = 0.0, delta = 1.0;     // level start, step Delta
+  double w[SOURCE_MAX_IONS][SOURCE_K] = {};
+};
+GEM_HD inline double sourceWeight(const SourceV& S, int sp, unsigned long long id, double zmidPath) {
+  if (!S.on || !isIonizationElectron(sp) || (id >> 32) != S.key) return 1.0;
+  const int s = ionizedIndex(sp);
+  if (s >= SOURCE_MAX_IONS) return 1.0;
+  const double u = (zmidPath - S.s0) / S.delta;
+  if (!(u > 0.0)) return S.w[s][0];
+  const int k = int(u);
+  if (k >= SOURCE_K - 1) return S.w[s][SOURCE_K - 1];
+  const double a = u - k;
+  return (1.0 - a) * S.w[s][k] + a * S.w[s][k + 1];
+}
+// gamma a streaming particle needs to leave the level (numerics.trap_gamma / trap_gamma_ion)
+GEM_HD inline double trapGammaOf(int sp, double trapGamma, double trapGammaIon) {
+  return isIonizationElectron(sp) ? trapGammaIon : trapGamma;
+}
+
 }  // namespace gem

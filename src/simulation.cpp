@@ -1280,10 +1280,11 @@ void Simulation::pushStreamParticle(Particle& p, int n, double s1, Currents& C, 
   }
   if (ext.any()) addExternal(ext, xm, ym, p.z + 0.5 * dt0 * p.uz / g0, f, dt0 * p.uz / g0);
   const double sTrap = s1 + (cfg.numerics.trap_advance - 1.0) * Delta;
+  const double tGamma = trapGammaOf(p.sp, cfg.numerics.trap_gamma, cfg.numerics.trap_gamma_ion);
   double ux, uy, uz, vx, vy, vz, dt, zeta_end = zn;
   if (na > 0) {  // sub-steps with the analytic pulses
     StreamResult o;
-    analyticStreamPush(an, p, f, hl, na, sTrap, cfg.numerics.trap_gamma, o);
+    analyticStreamPush(an, p, f, hl, na, sTrap, tGamma, o);
     ux = o.ux; uy = o.uy; uz = o.uz; vx = o.vx; vy = o.vy; vz = o.vz; dt = o.dt;
     if (o.trapped) { zeta_end = o.zeta; p.status = 1; }
   } else {
@@ -1296,7 +1297,7 @@ void Simulation::pushStreamParticle(Particle& p, int n, double s1, Currents& C, 
     g1 = std::sqrt(1.0 + ux * ux + uy * uy + uz * uz);
     vx = 0.5 * (p.ux / g0 + ux / g1); vy = 0.5 * (p.uy / g0 + uy / g1); vz = 0.5 * (p.uz / g0 + uz / g1);
     // advanced trap_advance steps inside this half-cell, and fast enough (trap_gamma) -> trapped
-    if (p.z + vz * dt >= sTrap && g1 >= cfg.numerics.trap_gamma) {
+    if (p.z + vz * dt >= sTrap && g1 >= tGamma) {
       double dtp = std::max(0.0, (sTrap - p.z) / std::max(vz, 1e-3));
       ux = p.ux; uy = p.uy; uz = p.uz;
       boris(ux, uy, uz, f, p.qm, dtp);
@@ -1314,7 +1315,9 @@ void Simulation::pushStreamParticle(Particle& p, int n, double s1, Currents& C, 
   p.ux = ux; p.uy = uy; p.uz = uz;
   p.zeta = zeta_end;
   // streaming current: W = q dt / Delta, into half-cell n
-  deposit(C, n, 1.0, 0.5 * (xo + p.x), 0.5 * (yo + p.y), vx, vy, vz, p.q * dt / Delta, ion, kc);
+  // (ionization electrons: x the source upstream, numerics.ionized_source_weight)
+  const double sw = sourceWeight(src, p.sp, p.id, zo + 0.5 * vz * dt);
+  deposit(C, n, 1.0, 0.5 * (xo + p.x), 0.5 * (yo + p.y), vx, vy, vz, sw * p.q * dt / Delta, ion, kc);
   if (std::hypot(p.x, p.y) >= rWall) p.status = 2;  // r_max, or the wall
   // field ionization with the mid-step field (after the deposit: the new
   // charge state acts from the next half-cell on)
@@ -1484,6 +1487,26 @@ void Simulation::beginStep() {
   wallFrom = (solver.wallK() > K0) ? K0 : -1;
   setDielectric(s0, s0 + Delta);
   solver.prepare(Delta, zg);
+  sourceTable();
+}
+
+// numerics.ionized_source_weight: n_s(zmid - k Delta) / n_s(zmid) per ion block (particles.hpp, sourceWeight), at the
+// smallest cell centre where the block has atoms at zmid (1 where it has none: no electrons are born there)
+void Simulation::sourceTable() {
+  src.on = cfg.numerics.ionized_source_weight ? 1 : 0;
+  src.key = (unsigned long long)(step_no + 1);  // as the ids of loadFresh
+  src.s0 = s0;
+  src.delta = Delta;
+  if (!src.on) return;
+  const double zmid = s0 + 0.5 * Delta;
+  for (size_t s = 0; s < cfg.ions.size() && s < size_t(SOURCE_MAX_IONS); ++s) {
+    const auto& I = cfg.ions[s];
+    auto dens = [&](double r, double z) { return I.own ? I.prof.density(r, z) : cfg.plasma.density(r, z); };
+    double rref = -1.0, n0 = 0.0;
+    for (int i = 0; i < g.N && rref < 0.0; ++i)
+      if ((n0 = dens(g.c[i], zmid)) > 0.0) rref = g.c[i];
+    for (int k = 0; k < SOURCE_K; ++k) src.w[s][k] = (rref < 0.0) ? 1.0 : dens(rref, zmid - k * Delta) / n0;
+  }
 }
 
 void Simulation::dielectricProfile(double z, std::vector<double>& chiC, std::vector<double>& chiF) const {
