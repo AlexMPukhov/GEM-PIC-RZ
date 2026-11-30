@@ -1,0 +1,13 @@
+# A grid laser (block laser) in vacuum, propagated by the field solver through its focus: tests/test_analytic map
+# compares E_x in the x-zeta plane before, at and behind the focus with the analytic pulse of the same parameters.
+# Long envelope (length_1e = 80 k0^-1): the analytic pulse is defined by its vector potential and differs from the
+# grid laser (defined by E) by the envelope term g'/(k g), rms 1/(k L) = 1.3 %.
+grid {
+  lambda0 = 0.8 um;  m_max = 1
+  radial_grid = uniform;  dr = 0.5 k0^-1;  nr = 160
+  dzeta = 0.2 k0^-1;  nzeta = 3000
+  dz = 4 k0^-1;  z_end = 200 k0^-1
+  r_absorber = 70 k0^-1
+}
+laser  { a0 = 0.01;  waist = 12 k0^-1;  length_1e = 80 k0^-1;  zeta_center = 300 k0^-1;  z_focus = 100 k0^-1 }
+output { dir = analytic_vacuum_out;  every = 25;  map_stride = 4;  particles = false }

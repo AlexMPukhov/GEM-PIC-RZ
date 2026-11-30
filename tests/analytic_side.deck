@@ -1,0 +1,17 @@
+# Field ionization by an analytic laser pulse crossing the window sideways (block analytic_laser): dilute neutral
+# hydrogen (1e-8 n_c, fixed) on the disk r < 50 k0^-1 at z = 0; the pulse runs along x (E along z), focus at the
+# origin, peak there when the window coordinate zeta = 125 k0^-1 passes. The grid field stays zero; the carrier
+# is resolved by the sub-steps of the analytic pulse (also with dzeta far above the period: tests/analytic_laser.sh).
+# tests/check_physics ionHside compares the ionized fraction with 1 - exp(-int w_ADK dt) over the disk.
+grid {
+  lambda0 = 0.8 um;  m_max = 0
+  radial_grid = uniform;  dr = 1 k0^-1;  nr = 60
+  dzeta = 0.25 k0^-1;  nzeta = 1000
+  dz = 1 k0^-1;  z_end = 1 k0^-1
+}
+analytic_laser { a0 = 0.011;  waist = 30 k0^-1;  length_1e = 10 k0^-1
+                 direction = 1, 0, 0;  polarization = 0, 0, 1;  zeta_peak = 125 k0^-1 }
+plasma { density = 1e-8 n_c;  free_electrons = false;  r_max = 50 k0^-1
+         ppc_r = 30;  ppc_phi = 30;  r_axis_refine = 0 k0^-1 }
+ion    { element = H;  ionization = adk;  density = 1e-8 n_c;  mobile = false }
+output { dir = analytic_side_out;  every = 1;  maps = false;  particles = false }

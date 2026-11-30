@@ -21,6 +21,8 @@
 #  11. bound electrons with ionization (tests/bound_ionize.deck): 1 rank pipelined, 3 ranks (2 on the device) = serial
 #  12. plasma density n(r, z) from a file (plasma.density_file; every rank reads the file and loads its block):
 #      1 rank pipelined = serial (identical), 3 ranks (also on the device) and a 3 -> 2 rank restart = serial
+#  13. analytic laser pulses (tests/analytic_inject.deck: a side pulse ionizes a dopant in a beam-driven wake, a
+#      pulse along -z crosses the driver): 1 rank pipelined = serial (identical), 3 ranks (also on the device) = serial
 # usage: sh tests/mpi.sh <gempic_rz> <compare_columns> <mpiexec> [extra mpiexec flags]
 set -e
 abspath() { (cd "$(dirname "$1")" && echo "$(pwd)/$(basename "$1")"); }
@@ -188,6 +190,19 @@ if [ -n "$DEV" ]; then
   for f in axis_00004.txt map_00004.txt bunches.txt; do "$CMP" jser/$f jdv/$f 1e-6 1e-9; done
 fi
 echo "  density n(r, z) from a file: 1 rank pipelined, 3 ranks, 3 -> 2 rank restart = serial$([ -n "$DEV" ] && echo ", also on the device")"
+# analytic laser pulses: ionization by a side pulse along the march, freed electrons, beam push of the driver in a
+# pulse along -z
+AI="numerics.backend=serial output.every=20 grid.z_end=40um"
+"$EXE" "$SRC/tests/analytic_inject.deck" $AI output.dir=aser > aser.log
+GEMPIC_PIPELINE=1 "$EXE" "$SRC/tests/analytic_inject.deck" $AI output.dir=ap1 > ap1.log
+for f in axis_00040.txt map_00040.txt bunches.txt ionization.txt; do "$CMP" aser/$f ap1/$f 0 0; done
+run 3 "$SRC/tests/analytic_inject.deck" $AI output.dir=amp > amp.log
+for f in axis_00040.txt map_00040.txt bunches.txt ionization.txt; do "$CMP" aser/$f amp/$f 1e-6 1e-9; done
+if [ -n "$DEV" ]; then
+  GEMPIC_PIPELINE_ENGINE=1 OMP_NUM_THREADS=2 runx 3 "$DEV" "$SRC/tests/analytic_inject.deck" $AI $DB output.dir=adv > adv.log
+  for f in axis_00040.txt map_00040.txt bunches.txt ionization.txt; do "$CMP" aser/$f adv/$f 1e-6 1e-9; done
+fi
+echo "  analytic laser pulses (ionization in the wake, beam push): 1 rank pipelined, 3 ranks = serial$([ -n "$DEV" ] && echo ", also on the device")"
 rc=0
 run 3 "$DECK" $C output.dir=w output.walltime_hours=1e-5 > w1.log || rc=$?
 if [ $rc -ne 3 ]; then echo "expected exit code 3 at the wall-time limit, got $rc"; exit 1; fi

@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 
+#include "analytic_laser.hpp"
 #include "atomic_data.hpp"
 #include "ionization.hpp"
 
@@ -153,6 +154,49 @@ int main(int argc, char** argv) {
         if (!ok) ++fails;
       }
     }
+  } else if (mode == "ionHside") {
+    // tests/analytic_side.deck: hydrogen at z = 0 on the disk r < 50 k0^-1, ionized by an analytic pulse along x
+    // (E along z, a0 = argv[3], k = 1, w0 = 30, length_1e = 10, focus at the origin, peak there at t = -125);
+    // reference: 1 - exp(-int w_ADK(|E(x, y, 0, t)|) dt) on a polar grid, averaged over the disk area; the field
+    // from analytic_laser.hpp (its formula is checked against the grid laser and Maxwell in test_analytic)
+    const double a0 = argc > 3 ? std::atof(argv[3]) : 0.011, tol = argc > 4 ? std::atof(argv[4]) : 0.03;
+    std::ifstream in(argv[2]);
+    std::string line, last;
+    while (std::getline(in, line))
+      if (!line.empty() && line[0] != '#') last = line;
+    std::istringstream ss(last);
+    std::vector<std::string> tok;
+    std::string t;
+    while (ss >> t) tok.push_back(t);
+    const double sim = std::stod(tok.at(6));
+    gem::AnalyticPulseV P{};
+    P.k = 1.0; P.a0 = a0; P.w0 = 30.0; P.zR = 450.0; P.T = 10.0; P.t0 = -125.0; P.cep = 0.0;
+    P.kh[0] = 1.0; P.e[2] = 1.0; P.b[1] = -1.0;  // b = k x e = x x z = -y
+    const gem::Element* el = gem::findElement("H");
+    const double lam = 0.8e-6, E0 = 2 * M_PI * 0.51099895e6 / lam, w0 = 2 * M_PI * 299792458.0 / lam;
+    const double R = 50.0, h = 0.01;
+    const int nr = 200, nph = 48;
+    double avg = 0.0, norm = 0.0;
+    for (int ir = 0; ir <= nr; ++ir) {
+      const double r = R * ir / nr, wr = (ir == 0 || ir == nr ? 0.5 : 1.0) * r;
+      for (int j = 0; j < nph; ++j) {
+        const double x = r * std::cos(2 * M_PI * (j + 0.5) / nph), y = r * std::sin(2 * M_PI * (j + 0.5) / nph);
+        double I = 0.0;
+        for (double tt = P.t0 + x - 5 * P.T; tt < P.t0 + x + 5 * P.T; tt += h) {
+          gem::EB F{};
+          gem::analyticPulse(P, x, y, 0.0, tt, F);
+          const double E = std::sqrt(F.Ex * F.Ex + F.Ey * F.Ey + F.Ez * F.Ez) * E0;
+          I += gem::adkRateSI(el->ip_eV[0], 1, E) * h / w0;
+        }
+        avg += wr * (1.0 - std::exp(-I));
+        norm += wr;
+      }
+    }
+    const double ref = avg / norm;
+    const bool ok = std::fabs(sim / ref - 1.0) < tol;
+    std::printf("%s H ionized by a side analytic pulse (disk r < 50): %.5f, ADK reference %.5f (tolerance %.0f%%)\n",
+                ok ? "OK  " : "FAIL", sim, ref, 100 * tol);
+    if (!ok) ++fails;
   } else if (mode == "ffbeat") {
     // flying focus of several luminal Bessel components (tests/flying_focus_beat.sh), map at y = 0:
     //   ffbeat <map> <tol_all> <tol_odd> <tol_peak[um]> <ds[um]> <a0> <L_1e[um]> <zeta_c[um]>

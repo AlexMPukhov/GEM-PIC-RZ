@@ -153,6 +153,8 @@ add_test(NAME deck_parser COMMAND test_deck)
 add_executable(test_adk tests/test_adk.cpp)
 target_link_libraries(test_adk gemcore)
 add_test(NAME adk COMMAND test_adk)
+add_executable(test_analytic tests/test_analytic.cpp)
+target_link_libraries(test_analytic gemcore)
 
 add_executable(solver_source tests/solver_source.cpp)
 target_link_libraries(solver_source gemcore)
@@ -248,6 +250,17 @@ if(GEMPIC_HAVE_HDF5)
     add_test(NAME dopant_${b}
       COMMAND sh ${CMAKE_SOURCE_DIR}/tests/dopant.sh $<TARGET_FILE:gempic_rz> $<TARGET_FILE:compare_columns> ${b})
   endforeach()
+  # analytic laser pulses (block analytic_laser): field, drift, beam push, ionization; device emulation = serial
+  foreach(b IN LISTS GEMPIC_TEST_BACKENDS)
+    add_test(NAME analytic_laser_${b}
+      COMMAND sh ${CMAKE_SOURCE_DIR}/tests/analytic_laser.sh $<TARGET_FILE:gempic_rz> $<TARGET_FILE:check_physics>
+              $<TARGET_FILE:test_analytic> $<TARGET_FILE:compare_columns> ${b})
+  endforeach()
+  if(TARGET gempic_rz_gpuemu)
+    add_test(NAME analytic_laser_gpu_emulation
+      COMMAND sh ${CMAKE_SOURCE_DIR}/tests/analytic_laser.sh $<TARGET_FILE:gempic_rz_gpuemu> $<TARGET_FILE:check_physics>
+              $<TARGET_FILE:test_analytic> $<TARGET_FILE:compare_columns> openmp)
+  endif()
   # density profiles from files (plasma.density_file, ion.density_file): text tables and openPMD meshes against
   # the same profiles given in the deck
   foreach(b IN LISTS GEMPIC_TEST_BACKENDS)

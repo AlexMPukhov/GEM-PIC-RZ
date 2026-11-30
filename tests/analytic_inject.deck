@@ -1,0 +1,28 @@
+# Analytic laser pulses in a beam-driven wake (tests/analytic_laser.sh part 6, tests/mpi.sh part 13):
+#  - a pulse across the window (along x, E along z, lambda = 0.4 um, focus on the axis at z = 10 um) field-ionizes
+#    the K shell of an N5+ dopant (552 and 667 eV, far beyond the fields of the driver and the wake) behind the
+#    driver; the freed electrons stream through the wake, the fast ones join the beam list ('inj_N5+')
+#  - a pulse along -z (lambda = 0.8 um, focus at z = 30 um) collides with the driver: the beam push in the pulse
+# The levels z = s carry the atoms, so ionization happens only in the steps whose level lies within the focal spot.
+grid {
+  lambda0     = 0.8 um;  m_max = 1
+  radial_grid = table
+  r_points    = 0, 4, 20, 60 um
+  dr_points   = 0.1, 0.1, 1, 1 um
+  r_max       = 60 um
+  dzeta       = 0.2 um;  window_length = 120 um
+  dz          = 1 um;    z_end = 40 um
+  r_absorber  = 50 um
+}
+plasma { density = 1e17 cm^-3;  r_max = 50 um;  ppc_r = 2;  ppc_phi = 8 }
+ion    { element = N;  charge_state = 5;  max_charge_state = 7;  ionization = adk;  density = 1e15 cm^-3;  mobile = false }
+bunch driver {
+  charge = 300 pC;  energy = 500 MeV;  energy_spread = 0.5 %
+  sigma_x = 3 um;  emittance_x = 2 um;  sigma_z = 10 um;  zeta_center = 100 um
+  macroparticles = 20000
+}
+analytic_laser { a0 = 0.25;  wavelength = 0.4 um;  waist = 2 um;  tau_fwhm = 10 fs
+                 direction = 1, 0, 0;  polarization = 0, 0, 1;  z_focus = 10 um;  zeta_peak = 55 um }
+analytic_laser { a0 = 0.5;  waist = 10 um;  tau_fwhm = 20 fs;  direction = 0, 0, -1;  z_focus = 30 um;  zeta_peak = 100 um }
+output { dir = analytic_inject_out;  every = 20;  map_stride = 4 }
+numerics { seed = 7 }

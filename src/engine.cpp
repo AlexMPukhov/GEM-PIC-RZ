@@ -183,6 +183,7 @@ struct Params {
   ZetaView zv;   // longitudinal grid
   const int* cls;  // matrix class of slice n (FieldSolver::classOf)
   ExternalV ext;   // external fields (undulators)
+  AnalyticV an;    // analytic laser pulses
   int vay;         // beam list: Vay pusher (else Boris)
   RadParams rad;   // radiation reaction of the beam list
   double beamDzMax;  // numerics.beam_dz_max (sub-steps of the beam push)
@@ -448,6 +449,78 @@ GEM_HD inline void ionize(const Params& P, Particle& p, double E1, double E0, do
   }
 }
 
+// (Simulation::ionizeAnalytic): sub-steps along the path, birth time, push of the freed electron to zeta1
+GEM_HD inline void ionizeAnalytic(const Params& P, Particle& p, double x0, double y0, double z0, double zeta0,
+                                  double vx, double vy, double vz, double dt, int nsub, const EB& f1, const EB& f0,
+                                  double zeta1, const Ionizer& Z) {
+  if (!(dt > 0.0)) return;
+  const int s = ionIndex(p.sp);
+  const AdkV& R = P.adk[s];
+  const uint64_t base = ionKeyParticle(Z.key, p.id);
+  unsigned draw = 0;
+  const int Z0 = p.Zi;
+  const bool mixed = P.bound.ion && s == P.bound.sp;
+  double pg = 1.0, pe1 = 0.0, pe2 = 0.0;
+  if (mixed && p.Zi == 0) boundPopulations(P.bound, P.g, x0, y0, pg, pe1, pe2);
+  const double ds = dt / nsub;
+  double X = -log(1.0 - uniform01(base + draw++));
+  double Ea = 0.0;
+  for (int j = 0; j <= nsub && p.Zi < R.Zmax; ++j) {
+    // |E| at the end of sub-step j - 1 (grid field linear from f1 to f0, plus the pulses)
+    const double tt = j * ds, a = tt / dt, b = 1.0 - a;
+    EB F{b * f1.Ex + a * f0.Ex, b * f1.Ey + a * f0.Ey, b * f1.Ez + a * f0.Ez,
+         b * f1.Bx + a * f0.Bx, b * f1.By + a * f0.By, b * f1.Bz + a * f0.Bz};
+    const double zz = z0 + vz * tt, zt = zeta0 - (1.0 - vz) * tt;
+    addAnalytic(P.an, x0 + vx * tt, y0 + vy * tt, zz, zz - zt, F);
+    const double Eb = norm3(F);
+    if (j == 0) { Ea = Eb; continue; }
+    double used = 0.0;
+    while (p.Zi < R.Zmax) {
+      double w = 0.5 * (adkRate(R, p.Zi, Ea) + adkRate(R, p.Zi, Eb));
+      if (mixed && p.Zi == 0)
+        w = pg * w + pe1 * 0.5 * (adkRate(P.bound.adk[1], 0, Ea) + adkRate(P.bound.adk[1], 0, Eb)) +
+            pe2 * 0.5 * (adkRate(P.bound.adk[2], 0, Ea) + adkRate(P.bound.adk[2], 0, Eb));
+      if (!(w > 0.0)) break;
+      if (X > w * (ds - used)) {
+        X -= w * (ds - used);
+        break;
+      }
+      used += X / w;
+      const double tb = (j - 1) * ds + used, ab = tb / dt, bb = 1.0 - ab;
+      ++p.Zi;
+      Particle e = p;
+      e.q = -p.w;
+      e.qm = -1.0;
+      e.sp = SPECIES_IONIZED_BASE - s;
+      e.Zi = 0;
+      e.x = x0 + vx * tb; e.y = y0 + vy * tb; e.z = z0 + vz * tb;
+      e.zeta = zeta0 - (1.0 - vz) * tb;
+      const double hr = e.zeta - zeta1;
+      if (hr > 0.0) {
+        const EB fb{bb * f1.Ex + ab * f0.Ex, bb * f1.Ey + ab * f0.Ey, bb * f1.Ez + ab * f0.Ez,
+                    bb * f1.Bx + ab * f0.Bx, bb * f1.By + ab * f0.By, bb * f1.Bz + ab * f0.Bz};
+        const double ge = gammaOf(e), te = hr * ge / (ge - e.uz);
+        int ns = analyticSubsteps(P.an, e.x, e.y, e.z, e.z - e.zeta, te, e.ux / ge, e.uy / ge, e.uz / ge);
+        if (ns < 1) ns = 1;
+        StreamResult o;
+        analyticStreamPush(P.an, e, fb, hr, ns, 1e300, 0.0, o);
+        e.x += o.vx * o.dt; e.y += o.vy * o.dt; e.z += o.vz * o.dt;
+        e.ux = o.ux; e.uy = o.uy; e.uz = o.uz;
+      }
+      e.zeta = zeta1;
+      const int k = par::atomicFetchAdd(&Z.cnt[C_BORN], 1);
+      if (k < Z.bornCap) Z.born[k] = e;
+      else Z.cnt[C_OVERFLOW] = 1;
+      X = -log(1.0 - uniform01(base + draw++));
+    }
+    Ea = Eb;
+  }
+  if (p.Zi != Z0) {
+    p.q = p.Zi * p.w;
+    p.qm = p.Zi / P.ions[s].mass;
+  }
+}
+
 // ---------------------------------------------------------------- pushers
 // (Simulation::pushStreamParticle); F = fnew, C = c1s (deposit into its
 // half-cell kdep: n for the shared array, 0 for a one-half-cell buffer)
@@ -463,7 +536,14 @@ GEM_HD inline void pushStream(const Params& P, const FieldsV& F, const CurrV& C,
     deposit<Atomic>(P, C, kdep, n, 1.0, p.x, p.y, 0.0, 0.0, 0.0, p.q * hl / P.Delta, true);
     const double zs = p.zeta;
     p.zeta = zn;
-    if (I->ionization && p.Zi < I->Zmax && bound >= P.adk[ionIndex(p.sp)].Emin_all) {
+    const int na = (P.an.any() && I->ionization && p.Zi < I->Zmax)
+                       ? analyticSubsteps(P.an, p.x, p.y, p.z, p.z - zs, hl, 0.0, 0.0, 0.0) : 0;
+    if (na > 0) {
+      const double w1 = (zs - zn) / h;
+      const EB f1 = gather(P, F, n + 1, w1, n, 1.0 - w1, p.x, p.y);
+      const EB f0 = gather(P, F, n, 1.0, n, 0.0, p.x, p.y);
+      ionizeAnalytic(P, p, p.x, p.y, p.z, zs, 0.0, 0.0, 0.0, hl, na, f1, f0, zn, Z);
+    } else if (I->ionization && p.Zi < I->Zmax && bound >= P.adk[ionIndex(p.sp)].Emin_all) {
       const double w1 = (zs - zn) / h;
       const EB f1 = gather(P, F, n + 1, w1, n, 1.0 - w1, p.x, p.y);
       const EB f0 = gather(P, F, n, 1.0, n, 0.0, p.x, p.y);
@@ -475,9 +555,13 @@ GEM_HD inline void pushStream(const Params& P, const FieldsV& F, const CurrV& C,
   const double omv0 = (g0 - p.uz) / g0;
   double dt0 = hl / omv0;
   const double xm = p.x + 0.5 * dt0 * p.ux / g0, ym = p.y + 0.5 * dt0 * p.uy / g0;
-  const bool ionizing = I && I->ionization && p.Zi < I->Zmax && bound >= P.adk[ionIndex(p.sp)].Emin_all;
+  const int na = P.an.any() ? analyticSubsteps(P.an, p.x, p.y, p.z, p.z - p.zeta, dt0, p.ux / g0, p.uy / g0, p.uz / g0)
+                            : 0;
+  const bool canIonize = I && I->ionization && p.Zi < I->Zmax;
+  const bool ionizingAn = canIonize && na > 0;
+  const bool ionizing = !ionizingAn && canIonize && bound >= P.adk[ionIndex(p.sp)].Emin_all;
   EB f, f1{}, f0{};
-  if (ionizing) {
+  if (ionizing || ionizingAn) {
     const double w1 = 2.0 * wm;
     f1 = gather(P, F, n + 1, w1, n, 1.0 - w1, xm, ym);
     f0 = gather(P, F, n, 1.0, n, 0.0, xm, ym);
@@ -487,28 +571,35 @@ GEM_HD inline void pushStream(const Params& P, const FieldsV& F, const CurrV& C,
     f = gather(P, F, n + 1, wm, n, 1.0 - wm, xm, ym);
   }
   if (P.ext.any()) addExternal(P.ext, xm, ym, p.z + 0.5 * dt0 * p.uz / g0, f, dt0 * p.uz / g0);
-  double ux = p.ux, uy = p.uy, uz = p.uz;
-  boris(ux, uy, uz, f, p.qm, dt0);
-  double g1 = sqrt(1.0 + ux * ux + uy * uy + uz * uz);
-  double dt = 2.0 * hl / (omv0 + (g1 - uz) / g1);
-  ux = p.ux; uy = p.uy; uz = p.uz;
-  boris(ux, uy, uz, f, p.qm, dt);
-  g1 = sqrt(1.0 + ux * ux + uy * uy + uz * uz);
-  double vx = 0.5 * (p.ux / g0 + ux / g1), vy = 0.5 * (p.uy / g0 + uy / g1), vz = 0.5 * (p.uz / g0 + uz / g1);
-  double zeta_end = zn;
   const double sTrap = s1 + P.trapExtra;
-  if (p.z + vz * dt >= sTrap && g1 >= P.trapGamma) {
-    const double dtp = fmax(0.0, (sTrap - p.z) / fmax(vz, 1e-3));
+  double ux, uy, uz, vx, vy, vz, dt, zeta_end = zn;
+  if (na > 0) {  // sub-steps with the analytic pulses
+    StreamResult o;
+    analyticStreamPush(P.an, p, f, hl, na, sTrap, P.trapGamma, o);
+    ux = o.ux; uy = o.uy; uz = o.uz; vx = o.vx; vy = o.vy; vz = o.vz; dt = o.dt;
+    if (o.trapped) { zeta_end = o.zeta; p.status = 1; }
+  } else {
     ux = p.ux; uy = p.uy; uz = p.uz;
-    boris(ux, uy, uz, f, p.qm, dtp);
+    boris(ux, uy, uz, f, p.qm, dt0);
+    double g1 = sqrt(1.0 + ux * ux + uy * uy + uz * uz);
+    dt = 2.0 * hl / (omv0 + (g1 - uz) / g1);
+    ux = p.ux; uy = p.uy; uz = p.uz;
+    boris(ux, uy, uz, f, p.qm, dt);
     g1 = sqrt(1.0 + ux * ux + uy * uy + uz * uz);
-    vx = 0.5 * (p.ux / g0 + ux / g1); vy = 0.5 * (p.uy / g0 + uy / g1);
-    vz = 0.5 * (p.uz / g0 + uz / g1);
-    dt = dtp;
-    zeta_end = p.zeta - (1.0 - vz) * dtp;
-    p.status = 1;
+    vx = 0.5 * (p.ux / g0 + ux / g1); vy = 0.5 * (p.uy / g0 + uy / g1); vz = 0.5 * (p.uz / g0 + uz / g1);
+    if (p.z + vz * dt >= sTrap && g1 >= P.trapGamma) {
+      const double dtp = fmax(0.0, (sTrap - p.z) / fmax(vz, 1e-3));
+      ux = p.ux; uy = p.uy; uz = p.uz;
+      boris(ux, uy, uz, f, p.qm, dtp);
+      g1 = sqrt(1.0 + ux * ux + uy * uy + uz * uz);
+      vx = 0.5 * (p.ux / g0 + ux / g1); vy = 0.5 * (p.uy / g0 + uy / g1);
+      vz = 0.5 * (p.uz / g0 + uz / g1);
+      dt = dtp;
+      zeta_end = p.zeta - (1.0 - vz) * dtp;
+      p.status = 1;
+    }
   }
-  const double xo = p.x, yo = p.y;
+  const double xo = p.x, yo = p.y, zo = p.z, zetao = p.zeta;
   p.x += vx * dt; p.y += vy * dt;
   p.z = (p.status == 1) ? s1 : p.z + vz * dt;
   p.ux = ux; p.uy = uy; p.uz = uz;
@@ -516,6 +607,7 @@ GEM_HD inline void pushStream(const Params& P, const FieldsV& F, const CurrV& C,
   deposit<Atomic>(P, C, kdep, n, 1.0, 0.5 * (xo + p.x), 0.5 * (yo + p.y), vx, vy, vz, p.q * dt / P.Delta, ion);
   if (hypot(p.x, p.y) >= P.rWall) p.status = 2;  // r_max, or the wall
   if (ionizing && p.status == 0) ionize(P, p, norm3(f1), norm3(f0), dt, Z);
+  if (ionizingAn && p.status == 0) ionizeAnalytic(P, p, xo, yo, zo, zetao, vx, vy, vz, dt, na, f1, f0, zn, Z);
 }
 
 // one streaming particle in slice n (joins the march if it waits for its zeta)
@@ -552,6 +644,10 @@ GEM_HD inline void pushBeamParticle(const Params& P, const FieldsV& F, Particle&
     EB fr = f;  // radiation: the external field at the point, not averaged over the sub-step
     if (P.rad.model != RAD_OFF) addExternal(P.ext, p.x, p.y, p.z, fr);
     addExternal(P.ext, p.x, p.y, p.z, f, dz);
+    if (P.an.any() && analyticBeamStep(P.an, p, f, dz, P.vay)) {  // analytic lasers: sub-steps
+      if (p.zeta < 0.0 || hypot(p.x, p.y) >= rmax) p.status = 2;
+      continue;
+    }
     const double ux0 = p.ux, uy0 = p.uy, uz0 = p.uz, x0 = p.x, y0 = p.y, zeta0 = p.zeta, z0 = p.z;
     if (P.vay) vay(p.ux, p.uy, p.uz, f, p.qm, dt);
     else boris(p.ux, p.uy, p.uz, f, p.qm, dt);
@@ -589,6 +685,10 @@ GEM_HD inline bool pushBeamCont(const Params& P, const FieldsV& F, Particle& p, 
     EB fr = f;  // radiation: the external field at the point, not averaged over the sub-step
     if (P.rad.model != RAD_OFF) addExternal(P.ext, p.x, p.y, p.z, fr);
     addExternal(P.ext, p.x, p.y, p.z, f, dz);
+    if (P.an.any() && analyticBeamStep(P.an, p, f, dz, P.vay)) {  // analytic lasers: sub-steps
+      if (p.zeta < 0.0 || hypot(p.x, p.y) >= rmax) p.status = 2;
+      continue;
+    }
     const double ux0 = p.ux, uy0 = p.uy, uz0 = p.uz, x0 = p.x, y0 = p.y, zeta0 = p.zeta, z0 = p.z;
     if (P.vay) vay(p.ux, p.uy, p.uz, f, p.qm, dt);
     else boris(p.ux, p.uy, p.uz, f, p.qm, dt);
@@ -1198,6 +1298,7 @@ struct EngineState {
   par::Array<UndulatorV> und;                   // external fields
   par::Array<double> undK;                      // taper tables
   par::Array<MagnetV> mag;                      // transport elements
+  par::Array<AnalyticPulseV> anl;               // analytic laser pulses
   // factorized matrices of the solver -> triData (same layout for every step)
   bool usePartition = false;  // numerics.tridiag (auto: on the GPU and in the GPU emulation)
   // number of chunks of the partition method for n rows (0: Thomas); depends on n only, so the result does
@@ -1601,6 +1702,8 @@ Engine::Engine(Simulation& s) : sim(s), st((par::initDevice(), new EngineState))
   P.ext = ExternalV{int(sim.undV.size()), sim.undV.empty() ? nullptr : E.und.data(),
                     sim.undK.empty() ? nullptr : E.undK.data(), int(sim.magV.size()),
                     sim.magV.empty() ? nullptr : E.mag.data()};
+  if (!sim.anV.empty()) E.anl.assign(sim.anV.data(), sim.anV.size());
+  P.an = AnalyticV{int(sim.anV.size()), sim.anV.empty() ? nullptr : E.anl.data(), sim.an.spp};
   P.g = {N, E.rho.data(), E.c.data(), E.Af.data(), E.Ac.data(), E.Vf.data(), E.Vc.data(), E.kC.data(), E.kF.data()};
   P.nIons = int(ionsCfg.size());
   P.ions = E.ions.data();

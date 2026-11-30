@@ -58,6 +58,19 @@ Simulation::Simulation(const Config& c, const std::string& restartFile, bool use
                            G.z_start, G.z_start + G.length,
                            G.kind == MagnetConfig::Kind::Solenoid ? G.field : G.gradient, G.radius, G.ramp});
   ext = ExternalV{int(undV.size()), undV.data(), undK.data(), int(magV.size()), magV.data()};
+  double spp = 4.0;
+  for (const auto& L : cfg.analytic_lasers) {
+    AnalyticPulseV v{};
+    v.k = L.omega; v.a0 = L.a0; v.w0 = L.waist; v.zR = 0.5 * L.omega * L.waist * L.waist;
+    for (int k = 0; k < 3; ++k) { v.f[k] = L.focus[k]; v.kh[k] = L.dir[k]; v.e[k] = L.pol[k]; }
+    v.b[0] = L.dir[1] * L.pol[2] - L.dir[2] * L.pol[1];  // k^ x e^
+    v.b[1] = L.dir[2] * L.pol[0] - L.dir[0] * L.pol[2];
+    v.b[2] = L.dir[0] * L.pol[1] - L.dir[1] * L.pol[0];
+    v.t0 = L.t_peak; v.T = L.length_1e; v.cep = L.cep;
+    anV.push_back(v);
+    spp = std::max(spp, double(L.steps_per_period));
+  }
+  an = AnalyticV{int(anV.size()), anV.empty() ? nullptr : anV.data(), spp};
   n_ref = cfg.plasma.present ? cfg.plasma.n0 : 1.0;
   rng.seed(cfg.numerics.seed);
   g.build(cfg.grid);
@@ -1072,6 +1085,10 @@ void Simulation::pushBeamParticle(Particle& p) {
       EB fr = f;  // radiation: the external field at the point, not averaged over the sub-step
       if (rad.model != RAD_OFF) addExternal(ext, p.x, p.y, p.z, fr);
       addExternal(ext, p.x, p.y, p.z, f, dz);
+      if (an.any() && analyticBeamStep(an, p, f, dz, cfg.numerics.beam_vay ? 1 : 0)) {  // analytic lasers: sub-steps
+        if (p.zeta < 0.0 || std::hypot(p.x, p.y) >= rmax) p.status = 2;
+        continue;
+      }
       const Particle p0 = p;
       if (cfg.numerics.beam_vay) vay(p.ux, p.uy, p.uz, f, p.qm, dt);
       else boris(p.ux, p.uy, p.uz, f, p.qm, dt);
@@ -1223,7 +1240,15 @@ void Simulation::pushStreamParticle(Particle& p, int n, double s1, Currents& C, 
     deposit(C, n, 1.0, p.x, p.y, 0.0, 0.0, 0.0, p.q * hl / Delta, true, kc);  // density diagnostic only
     const double zs = p.zeta;
     p.zeta = zn;
-    if (I->ionization && p.Zi < I->Zmax && sliceFieldBound >= adk[ionIndex(p.sp)].minField()) {
+    // analytic lasers: sub-steps along the path where a pulse can reach the atom
+    const int na = (an.any() && I->ionization && p.Zi < I->Zmax)
+                       ? analyticSubsteps(an, p.x, p.y, p.z, p.z - zs, hl, 0.0, 0.0, 0.0) : 0;
+    if (na > 0) {
+      const double w1 = (zs - zn) / h;
+      const EB f1 = gather(fnew, n + 1, w1, n, 1.0 - w1, p.x, p.y);
+      const EB f0 = gather(fnew, n, 1.0, n, 0.0, p.x, p.y);
+      ionizeAnalytic(p, p.x, p.y, p.z, zs, 0.0, 0.0, 0.0, hl, na, f1, f0, zn, bornOut);
+    } else if (I->ionization && p.Zi < I->Zmax && sliceFieldBound >= adk[ionIndex(p.sp)].minField()) {
       const double w1 = (zs - zn) / h;  // field at the start of the path
       const EB f1 = gather(fnew, n + 1, w1, n, 1.0 - w1, p.x, p.y);
       const EB f0 = gather(fnew, n, 1.0, n, 0.0, p.x, p.y);
@@ -1235,11 +1260,16 @@ void Simulation::pushStreamParticle(Particle& p, int n, double s1, Currents& C, 
   double omv0 = (g0 - p.uz) / g0;  // 1 - v_z > 0
   double dt0 = hl / omv0;
   double xm = p.x + 0.5 * dt0 * p.ux / g0, ym = p.y + 0.5 * dt0 * p.uy / g0;
+  // analytic lasers: number of sub-steps (0: no pulse reaches the particle in this half-cell)
+  const int na = an.any() ? analyticSubsteps(an, p.x, p.y, p.z, p.z - p.zeta, dt0, p.ux / g0, p.uy / g0, p.uz / g0)
+                          : 0;
   // ionizing ions need the field at both slices (the rate is averaged, see
   // ionize); all other particles use the averaged field directly
-  const bool ionizing = I && I->ionization && p.Zi < I->Zmax && sliceFieldBound >= adk[ionIndex(p.sp)].minField();
+  const bool canIonize = I && I->ionization && p.Zi < I->Zmax;
+  const bool ionizingAn = canIonize && na > 0;
+  const bool ionizing = !ionizingAn && canIonize && sliceFieldBound >= adk[ionIndex(p.sp)].minField();
   EB f, f1{}, f0{};
-  if (ionizing) {
+  if (ionizing || ionizingAn) {
     const double w1 = 2.0 * wm;  // start of the path
     f1 = gather(fnew, n + 1, w1, n, 1.0 - w1, xm, ym);
     f0 = gather(fnew, n, 1.0, n, 0.0, xm, ym);
@@ -1249,29 +1279,36 @@ void Simulation::pushStreamParticle(Particle& p, int n, double s1, Currents& C, 
     f = gather(fnew, n + 1, wm, n, 1.0 - wm, xm, ym);
   }
   if (ext.any()) addExternal(ext, xm, ym, p.z + 0.5 * dt0 * p.uz / g0, f, dt0 * p.uz / g0);
-  double ux = p.ux, uy = p.uy, uz = p.uz;
-  boris(ux, uy, uz, f, p.qm, dt0);
-  double g1 = std::sqrt(1.0 + ux * ux + uy * uy + uz * uz);
-  double dt = 2.0 * hl / (omv0 + (g1 - uz) / g1);  // time for |dzeta| = hl
-  ux = p.ux; uy = p.uy; uz = p.uz;
-  boris(ux, uy, uz, f, p.qm, dt);
-  g1 = std::sqrt(1.0 + ux * ux + uy * uy + uz * uz);
-  double vx = 0.5 * (p.ux / g0 + ux / g1), vy = 0.5 * (p.uy / g0 + uy / g1), vz = 0.5 * (p.uz / g0 + uz / g1);
-  double zeta_end = zn;
   const double sTrap = s1 + (cfg.numerics.trap_advance - 1.0) * Delta;
-  // advanced trap_advance steps inside this half-cell, and fast enough (trap_gamma) -> trapped
-  if (p.z + vz * dt >= sTrap && g1 >= cfg.numerics.trap_gamma) {
-    double dtp = std::max(0.0, (sTrap - p.z) / std::max(vz, 1e-3));
+  double ux, uy, uz, vx, vy, vz, dt, zeta_end = zn;
+  if (na > 0) {  // sub-steps with the analytic pulses
+    StreamResult o;
+    analyticStreamPush(an, p, f, hl, na, sTrap, cfg.numerics.trap_gamma, o);
+    ux = o.ux; uy = o.uy; uz = o.uz; vx = o.vx; vy = o.vy; vz = o.vz; dt = o.dt;
+    if (o.trapped) { zeta_end = o.zeta; p.status = 1; }
+  } else {
     ux = p.ux; uy = p.uy; uz = p.uz;
-    boris(ux, uy, uz, f, p.qm, dtp);
+    boris(ux, uy, uz, f, p.qm, dt0);
+    double g1 = std::sqrt(1.0 + ux * ux + uy * uy + uz * uz);
+    dt = 2.0 * hl / (omv0 + (g1 - uz) / g1);  // time for |dzeta| = hl
+    ux = p.ux; uy = p.uy; uz = p.uz;
+    boris(ux, uy, uz, f, p.qm, dt);
     g1 = std::sqrt(1.0 + ux * ux + uy * uy + uz * uz);
-    vx = 0.5 * (p.ux / g0 + ux / g1); vy = 0.5 * (p.uy / g0 + uy / g1);
-    vz = 0.5 * (p.uz / g0 + uz / g1);
-    dt = dtp;
-    zeta_end = p.zeta - (1.0 - vz) * dtp;
-    p.status = 1;
+    vx = 0.5 * (p.ux / g0 + ux / g1); vy = 0.5 * (p.uy / g0 + uy / g1); vz = 0.5 * (p.uz / g0 + uz / g1);
+    // advanced trap_advance steps inside this half-cell, and fast enough (trap_gamma) -> trapped
+    if (p.z + vz * dt >= sTrap && g1 >= cfg.numerics.trap_gamma) {
+      double dtp = std::max(0.0, (sTrap - p.z) / std::max(vz, 1e-3));
+      ux = p.ux; uy = p.uy; uz = p.uz;
+      boris(ux, uy, uz, f, p.qm, dtp);
+      g1 = std::sqrt(1.0 + ux * ux + uy * uy + uz * uz);
+      vx = 0.5 * (p.ux / g0 + ux / g1); vy = 0.5 * (p.uy / g0 + uy / g1);
+      vz = 0.5 * (p.uz / g0 + uz / g1);
+      dt = dtp;
+      zeta_end = p.zeta - (1.0 - vz) * dtp;
+      p.status = 1;
+    }
   }
-  double xo = p.x, yo = p.y;
+  const double xo = p.x, yo = p.y, zo = p.z, zetao = p.zeta;
   p.x += vx * dt; p.y += vy * dt;
   p.z = (p.status == 1) ? s1 : p.z + vz * dt;
   p.ux = ux; p.uy = uy; p.uz = uz;
@@ -1283,6 +1320,7 @@ void Simulation::pushStreamParticle(Particle& p, int n, double s1, Currents& C, 
   // charge state acts from the next half-cell on)
   if (ionizing && p.status == 0)
     ionize(p, std::hypot(f1.Ex, f1.Ey, f1.Ez), std::hypot(f0.Ex, f0.Ey, f0.Ez), dt, bornOut);
+  if (ionizingAn && p.status == 0) ionizeAnalytic(p, xo, yo, zo, zetao, vx, vy, vz, dt, na, f1, f0, zn, bornOut);
 }
 
 // Upper bound of |E| anywhere on slice n: sum over the modes of the largest
@@ -1345,6 +1383,89 @@ void Simulation::ionize(Particle& p, double E1, double E0, double dt, std::vecto
     e.sp = SPECIES_IONIZED_BASE - s;
     e.Zi = 0;
     bornOut.push_back(e);
+  }
+  if (p.Zi != Z0) {
+    p.q = p.Zi * p.w;
+    p.qm = p.Zi / cfg.ions[s].mass;
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Field ionization with the analytic lasers: the path of the particle through the half-cell (time dt, straight
+// from (x0, y0, z0, zeta0) with velocity v) is cut into nsub sub-steps that resolve the carrier of the pulses.
+// |E| = |grid field (linear from f1 at the start to f0 at the end) + pulses| at the sub-step ends, the rate of
+// each sub-step the trapezoid of its ends (as ionize). Events are sampled with exponential variates of the
+// integrated rate across the sub-steps (for one sub-step and no pulse: the same as ionize). An electron is
+// born at rest relative to the ion at the time of the event and pushed in the grid field and the pulses to the
+// end of the path (zeta1), without a current (as the electrons that ionize() frees at the end of the path).
+// ----------------------------------------------------------------------------
+void Simulation::ionizeAnalytic(Particle& p, double x0, double y0, double z0, double zeta0, double vx, double vy,
+                                double vz, double dt, int nsub, const EB& f1, const EB& f0, double zeta1,
+                                std::vector<Particle>& bornOut) {
+  if (!(dt > 0.0)) return;
+  const int s = ionIndex(p.sp);
+  const AdkRates& R = adk[s];
+  const uint64_t base = ionKeyParticle(ionKey, p.id);
+  unsigned draw = 0;
+  const int Z0 = p.Zi;
+  const bool mixed = bound.ionizing() && s == cfg.bound.ionIndex;
+  double pg = 1.0, pe1 = 0.0, pe2 = 0.0;
+  if (mixed && p.Zi == 0) bound.populations(x0, y0, pg, pe1, pe2);
+  auto rate = [&](double Ea, double Eb) {  // trapezoid of a sub-step (grouped as in ionize)
+    double w = 0.5 * (R.rate(p.Zi, Ea) + R.rate(p.Zi, Eb));
+    if (mixed && p.Zi == 0)
+      w = pg * w + pe1 * 0.5 * (bound.rateLevel(1, Ea) + bound.rateLevel(1, Eb)) +
+          pe2 * 0.5 * (bound.rateLevel(2, Ea) + bound.rateLevel(2, Eb));
+    return w;
+  };
+  auto gridAt = [&](double tt) {  // grid field at the time tt of the path
+    const double a = tt / dt, b = 1.0 - a;
+    return EB{b * f1.Ex + a * f0.Ex, b * f1.Ey + a * f0.Ey, b * f1.Ez + a * f0.Ez,
+              b * f1.Bx + a * f0.Bx, b * f1.By + a * f0.By, b * f1.Bz + a * f0.Bz};
+  };
+  auto field = [&](double tt) {  // |E| at the time tt of the path
+    EB F = gridAt(tt);
+    const double z = z0 + vz * tt, zeta = zeta0 - (1.0 - vz) * tt;
+    addAnalytic(an, x0 + vx * tt, y0 + vy * tt, z, z - zeta, F);
+    return std::hypot(F.Ex, F.Ey, F.Ez);
+  };
+  const double ds = dt / nsub;
+  double X = -std::log(1.0 - uniform01(base + draw++));  // integrated rate up to the next event
+  double Ea = field(0.0);
+  for (int j = 0; j < nsub && p.Zi < R.zmax(); ++j) {
+    const double Eb = field((j + 1) * ds);
+    double used = 0.0;
+    while (p.Zi < R.zmax()) {
+      const double w = rate(Ea, Eb);
+      if (!(w > 0.0)) break;
+      if (X > w * (ds - used)) {
+        X -= w * (ds - used);
+        break;
+      }
+      used += X / w;
+      const double tb = j * ds + used;  // birth
+      ++p.Zi;
+      Particle e = p;
+      e.q = -p.w;
+      e.qm = -1.0;
+      e.sp = SPECIES_IONIZED_BASE - s;
+      e.Zi = 0;
+      e.x = x0 + vx * tb; e.y = y0 + vy * tb; e.z = z0 + vz * tb;
+      e.zeta = zeta0 - (1.0 - vz) * tb;
+      const double hr = e.zeta - zeta1;  // rest of the path in zeta
+      if (hr > 0.0) {
+        const double ge = gammaOf(e), te = hr * ge / (ge - e.uz);
+        const int ns = std::max(1, analyticSubsteps(an, e.x, e.y, e.z, e.z - e.zeta, te, e.ux / ge, e.uy / ge, e.uz / ge));
+        StreamResult o;
+        analyticStreamPush(an, e, gridAt(tb), hr, ns, 1e300, 0.0, o);
+        e.x += o.vx * o.dt; e.y += o.vy * o.dt; e.z += o.vz * o.dt;
+        e.ux = o.ux; e.uy = o.uy; e.uz = o.uz;
+      }
+      e.zeta = zeta1;
+      bornOut.push_back(e);
+      X = -std::log(1.0 - uniform01(base + draw++));
+    }
+    Ea = Eb;
   }
   if (p.Zi != Z0) {
     p.q = p.Zi * p.w;

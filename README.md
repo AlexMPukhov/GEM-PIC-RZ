@@ -194,6 +194,7 @@ deck of the skill for 3 steps with the real executable. Details and the result o
 | `src/mapping.*` | free-hand grid mapping: step given at reference points, linear in between (analytic, used for r, ζ and z) |
 | `src/grid.*` | staggered non-uniform radial grid, interpolation weights |
 | `src/external.hpp` | external fields acting on the particles: undulators, quadrupoles, plasma lenses, solenoids |
+| `src/analytic_laser.hpp` | analytic laser pulses in any direction (block `analytic_laser`): field at the particles, sub-stepped streaming and beam push |
 | `src/eigen.*` | symmetric tridiagonal eigenproblem (initial fields of bunches with v < c) |
 | `src/zgrid.hpp` | longitudinal grid of the window: slices, half-cells, location of particles, interpolation weights of the R equation |
 | `src/fields.hpp` | mode fields and currents |
@@ -712,6 +713,26 @@ makes a species field-ionizable.
 - **Freed electrons:** created at rest relative to the ion and tagged by their parent species. Ionization-injected electrons appear as `inj_<name>` in `bunches.txt`.
 - **Charge-state output:** `ionization.txt` gives the charge-state distribution of the ions leaving the window.
 - **Neutral gas:** `plasma.free_electrons = false` starts from a neutral gas.
+
+## Analytic laser pulses (`analytic_laser`)
+
+Short laser pulses in any direction, e.g. across the window (side injection of a UV pulse for ionization
+injection), can be given as `analytic_laser` blocks: paraxial Gaussian pulses evaluated analytically at the 3D
+position and lab time t = z − ζ of every particle (`src/analytic_laser.hpp`, docs/input_deck.md). They act on the
+push of the streaming particles and of the beam list and on the field ionization of `ion` blocks (field = grid field
++ pulses), but never on the grid: no deposit, no propagation, no plasma response. That is right for pulses that
+cross a dilute region or the empty bubble over a few micrometres unchanged, and it costs nothing where no pulse is.
+
+- **Field:** defined by the vector potential (Gaussian envelope, wavefront curvature, Gouy phase, longitudinal
+  fields to first order in 1/(k w0)), so ∫E dt = 0 at every point and an electron born at rest at t_b drifts
+  with u = −a(t_b) + k^ a(t_b)²/2 after the pulse.
+- **Sub-steps:** the carrier need not be resolved by the grid. Where a pulse can reach a particle in a step, the
+  push (streaming half-cell or beam sub-step) and the ionization along the path are cut into `steps_per_period`
+  (default 32) sub-steps per Doppler-shifted period. The ionization is sampled with the integrated ADK rate over
+  the sub-steps: an electron is born at the time of the event (at its phase of the carrier) and pushed in the grid
+  field and the pulses to the end of the half-cell. Elsewhere the code is unchanged (bit-identical without the
+  block).
+- **Checks** (`tests/analytic_laser.sh`, `tests/test_analytic.cpp`, ctest `analytic_laser_*`): @
 
 ## Numerical Cherenkov radiation
 
