@@ -192,15 +192,15 @@ fi
 echo "  density n(r, z) from a file: 1 rank pipelined, 3 ranks, 3 -> 2 rank restart = serial$([ -n "$DEV" ] && echo ", also on the device")"
 # analytic laser pulses: ionization by a side pulse along the march, freed electrons, beam push of the driver in a
 # pulse along -z
-AI="numerics.backend=serial output.every=20 grid.z_end=40um"
+AI="numerics.backend=serial"
 "$EXE" "$SRC/tests/analytic_inject.deck" $AI output.dir=aser > aser.log
 GEMPIC_PIPELINE=1 "$EXE" "$SRC/tests/analytic_inject.deck" $AI output.dir=ap1 > ap1.log
-for f in axis_00040.txt map_00040.txt bunches.txt ionization.txt; do "$CMP" aser/$f ap1/$f 0 0; done
+for f in axis_00020.txt map_00020.txt bunches.txt ionization.txt; do "$CMP" aser/$f ap1/$f 0 0; done
 run 3 "$SRC/tests/analytic_inject.deck" $AI output.dir=amp > amp.log
-for f in axis_00040.txt map_00040.txt bunches.txt ionization.txt; do "$CMP" aser/$f amp/$f 1e-6 1e-9; done
+for f in axis_00020.txt map_00020.txt bunches.txt ionization.txt; do "$CMP" aser/$f amp/$f 1e-6 1e-9; done
 if [ -n "$DEV" ]; then
   GEMPIC_PIPELINE_ENGINE=1 OMP_NUM_THREADS=2 runx 3 "$DEV" "$SRC/tests/analytic_inject.deck" $AI $DB output.dir=adv > adv.log
-  for f in axis_00040.txt map_00040.txt bunches.txt ionization.txt; do "$CMP" aser/$f adv/$f 1e-6 1e-9; done
+  for f in axis_00020.txt map_00020.txt bunches.txt ionization.txt; do "$CMP" aser/$f adv/$f 1e-6 1e-9; done
 fi
 echo "  analytic laser pulses (ionization in the wake, beam push): 1 rank pipelined, 3 ranks = serial$([ -n "$DEV" ] && echo ", also on the device")"
 rc=0
