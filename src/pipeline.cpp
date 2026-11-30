@@ -572,6 +572,10 @@ bool PipelineRun::pushBeamParticle(Particle& p, const Fields& F0, const Fields* 
     EB fr = f;  // radiation: the external field at the point, not averaged over the sub-step
     if (S.rad.model != RAD_OFF) addExternal(S.ext, p.x, p.y, p.z, fr);
     addExternal(S.ext, p.x, p.y, p.z, f, pdz);
+    if (S.an.any() && analyticBeamStep(S.an, p, f, pdz, num.beam_vay ? 1 : 0)) {  // analytic lasers: sub-steps
+      if (p.zeta < 0.0 || std::hypot(p.x, p.y) >= rmax) p.status = 2;
+      continue;
+    }
     const Particle p0 = p;
     if (num.beam_vay) vay(p.ux, p.uy, p.uz, f, p.qm, dt);
     else boris(p.ux, p.uy, p.uz, f, p.qm, dt);

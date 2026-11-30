@@ -194,6 +194,7 @@ deck of the skill for 3 steps with the real executable. Details and the result o
 | `src/mapping.*` | free-hand grid mapping: step given at reference points, linear in between (analytic, used for r, ζ and z) |
 | `src/grid.*` | staggered non-uniform radial grid, interpolation weights |
 | `src/external.hpp` | external fields acting on the particles: undulators, quadrupoles, plasma lenses, solenoids |
+| `src/analytic_laser.hpp` | analytic laser pulses in any direction (block `analytic_laser`): field at the particles, sub-stepped streaming and beam push |
 | `src/eigen.*` | symmetric tridiagonal eigenproblem (initial fields of bunches with v < c) |
 | `src/zgrid.hpp` | longitudinal grid of the window: slices, half-cells, location of particles, interpolation weights of the R equation |
 | `src/fields.hpp` | mode fields and currents |
@@ -215,6 +216,7 @@ deck of the skill for 3 steps with the real executable. Details and the result o
 | `tests/test_adk.cpp` | ctest `adk`: `AdkRates` with orbital quantum numbers against the analytic standard ADK (Rb 5s, 5p₁/₂, 5p₃/₂ at 0.003–0.02 E_a, 1.5e-14), hydrogen against the Landau rate, the ion-species prefactor unchanged |
 | `tests/regression.*` | runs `tests/regression.deck` (laser, plasma, mobile H ions, witness) and compares with `tests/reference/`, for every backend |
 | `tests/physics.*`, `tests/check_physics.cpp` | bunch self-field in vacuum against Gauss's law (stretched and free-hand radial grid, free-hand ζ grid); a γ = 100 bunch keeps its energy in its own field; ion collapse against a test-ion model; field ionization of H and N⁵⁺→N⁷⁺ against the ADK rate equations |
+| `tests/analytic_laser.sh`, `tests/test_analytic.cpp` | analytic laser pulses: field against the grid-laser formula, the solver-propagated grid laser and the vacuum Maxwell equations; drift of an electron born at rest; beam push against RK4; ionization yields against ADK (also with the carrier unresolved by the grid); localized ionization in a beam-driven wake; backends = serial |
 | `tools/h5_extract.cpp` | reads the HDF5 files and the native records of the openPMD files: tables of axis, map, beam, field line-outs (also an example reader) |
 | `tools/gempic_gui.py`, `tools/gempic_gui.html` | GUI: deck editor, run control and live plots in the browser (see "GUI"); test `tests/gui.sh`, `tests/gui_check.py` |
 | `tools/openpmd_rectilinear.py` | Python reader of openPMD meshes on regular and rectilinear (non-uniform) grids, GEM-PIC-RZ and QUARZ |
@@ -712,6 +714,45 @@ makes a species field-ionizable.
 - **Freed electrons:** created at rest relative to the ion and tagged by their parent species. Ionization-injected electrons appear as `inj_<name>` in `bunches.txt`.
 - **Charge-state output:** `ionization.txt` gives the charge-state distribution of the ions leaving the window.
 - **Neutral gas:** `plasma.free_electrons = false` starts from a neutral gas.
+
+## Analytic laser pulses (`analytic_laser`)
+
+Short laser pulses in any direction, e.g. across the window (side injection of a UV pulse for ionization
+injection), can be given as `analytic_laser` blocks: paraxial Gaussian pulses evaluated analytically at the 3D
+position and lab time t = z − ζ of every particle (`src/analytic_laser.hpp`, docs/input_deck.md). They act on the
+push of the streaming particles and of the beam list and on the field ionization of `ion` blocks (field = grid field
++ pulses), but never on the grid: no deposit, no propagation, no plasma response. That is right for pulses that
+cross a dilute region or the empty bubble over a few micrometres unchanged, and it costs nothing where no pulse is.
+
+- **Field:** defined by the vector potential (Gaussian envelope, wavefront curvature, Gouy phase, longitudinal
+  fields to first order in 1/(k w0)), so ∫E dt = 0 at every point and an electron born at rest at t_b drifts
+  with u = −a(t_b) + k^ a(t_b)²/2 after the pulse.
+- **Sub-steps:** the carrier need not be resolved by the grid. Where a pulse can reach a particle in a step, the
+  push (streaming half-cell or beam sub-step) and the ionization along the path are cut into `steps_per_period`
+  (default 32) sub-steps per Doppler-shifted period. The ionization is sampled with the integrated ADK rate over
+  the sub-steps: an electron is born at the time of the event (at its phase of the carrier) and pushed in the grid
+  field and the pulses to the end of the half-cell. Elsewhere the code is unchanged (bit-identical without the
+  block).
+- **Checks** (`tests/analytic_laser.sh`, `tests/test_analytic.cpp`, ctest `analytic_laser_*`):
+  - *Field.* A pulse along z against the paraxial Gaussian beam of the grid `laser`, written independently: rms
+    difference 1.67·10⁻² before, at and behind the focus, which is exactly the envelope term 1/(kL) of the
+    vector-potential definition (10× longer pulse: 3.8·10⁻⁴). Vacuum Maxwell equations by finite differences for an
+    oblique pulse: residual/(k E0) = 4.6·10⁻³ at w0 = 2λ and 1.15·10⁻³ at w0 = 4λ, falling as (k w0)⁻² (ratio
+    3.98).
+  - *Grid laser propagated by the field solver* in vacuum through its focus (z_R = 72 k0⁻¹) against the analytic
+    pulse: E_x maps differ by 1.3 %, 2.5 % and 2.4 % rms at z − z_f = −100, 0, +100 k0⁻¹ (envelope term 1.3 %).
+  - *Drift.* An electron born at rest at 185 birth times across a side pulse, pushed through the march in
+    half-cells of 0.25 and 1.4 carrier periods: |u − (−a(t_b) + k^ a(t_b)²/2)| ≤ 4.7·10⁻³ a0.
+  - *Beam push through a side pulse* against RK4 with a 100× smaller step: kick error 5·10⁻⁶ a0 (γ = 20) and
+    1.2·10⁻⁴ a0 (v_z = 0.77, many carrier periods during the crossing), Boris and Vay alike.
+  - *Ionization.* Dilute H, the pulse of `tests/ionization_H.deck` as an analytic pulse along z: ionized fraction
+    0.02287 at 25 slices per wavelength and 0.02279 at dζ = 2 k0⁻¹ (3 slices per period: only the sub-steps resolve
+    the carrier), grid laser 0.02294, ADK reference 0.02288. A side pulse across the disk (`tests/analytic_side.deck`):
+    0.1147 (dζ = 0.25 k0⁻¹) and 0.1142 (dζ = 2.5 k0⁻¹) against the ADK integral 0.1152.
+  - *Beam-driven wake* (`tests/analytic_inject.deck`): a He⁺ dopant is ionized only in the steps whose level lies in
+    the focal spot of a side pulse (2.6·10⁻² pC there, 0 elsewhere, also with a pulse along −z crossing the driver).
+  - OpenMP, the GPU emulation and a real GPU (RTX 5090, `backend = cuda`) reproduce the serial tables; the MPI
+    pipeline (`tests/mpi.sh` part 13: 1 rank pipelined identical, 3 ranks and 3 ranks on the device = serial).
 
 ## Numerical Cherenkov radiation
 

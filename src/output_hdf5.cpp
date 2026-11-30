@@ -729,6 +729,15 @@ struct Simulation::Hdf5Sink : Simulation::Sink {
       W->integer("/particles/beam/species", {np}, sp.data(),
                  ">= 0: bunch index (see bunch_names), -1: self-trapped plasma electrons, "
                  "-30-s: trapped electrons from ionization of ion block s");
+      if (!S.cfg.analytic_lasers.empty()) {  // which analytic pulse freed an ionization electron
+        for (size_t k = 0; k < np; ++k)
+          sp[k] = (isIonizationElectron(beam[k].sp) || (beam[k].sp <= SPECIES_TRAPPED_IONIZED_BASE &&
+                                                         beam[k].sp > SPECIES_TRAPPED_IONIZED_BASE - 10))
+                      ? beam[k].Zi : 0;
+        W->integer("/particles/beam/pulse", {np}, sp.data(),
+                   "electrons freed by field ionization: 1 + index of the analytic_laser block with the largest |E| "
+                   "at the birth (0: freed by the grid field alone, or not an ionization electron)");
+      }
       Handle bg(H5Gopen2(W->file(), "/particles/beam", H5P_DEFAULT), H5Gclose, "open /particles/beam");
       std::string names;
       for (size_t b = 0; b < S.cfg.bunches.size(); ++b) names += (b ? "," : "") + S.cfg.bunches[b].name;

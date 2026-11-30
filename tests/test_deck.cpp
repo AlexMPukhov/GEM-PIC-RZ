@@ -957,6 +957,27 @@ int main() {
     EXPECT_ERROR(cfgOf(std::string(BASE) + "quadrupole { z_start = 0 m; length = 1 cm; gradient = 2 T }"), "magnetic field");
   }
 
+  // ------------------------------------------------------------ analytic lasers
+  {
+    Config c = cfgOf(std::string(BASE) + "analytic_laser { a0 = 0.1; wavelength = 0.4 um; waist = 2 um; tau_fwhm = 10 fs\n"
+                     "  direction = 2, 0, 0; polarization = 1, 1, 0; z_focus = 10 um; zeta_peak = 4 um }\n"
+                     "analytic_laser { a0 = 0.1; waist = 2 um; length_1e = 3 um; t_peak = 5 fs; direction = -1, 0, 0 }");
+    CHECK(c.analytic_lasers.size() == 2);
+    const auto& A = c.analytic_lasers[0];
+    const double L = 0.8 / (2.0 * PI);  // code length [um]
+    CHECK_NEAR(A.omega, 2.0, 1e-14);
+    CHECK(A.dir[0] == 1.0 && A.dir[1] == 0.0 && A.dir[2] == 0.0);
+    CHECK(A.pol[0] == 0.0 && std::fabs(A.pol[1] - 1.0) < 1e-15);  // the part perpendicular to the direction
+    CHECK_NEAR(A.t_peak * L, 10.0 - 4.0, 1e-12);                  // t_peak = z_focus - zeta_peak
+    CHECK_NEAR(A.length_1e * L / 0.299792458, 10.0 / std::sqrt(2.0 * std::log(2.0)), 1e-6);
+    CHECK(std::fabs(c.analytic_lasers[1].pol[1] - 1.0) < 1e-15);  // default for pulses along x: y
+    EXPECT_ERROR(cfgOf(std::string(BASE) + "analytic_laser { a0 = 0.1; waist = 2 um; length_1e = 3 um; zeta_peak = 1 um;"
+                       " direction = 0, 0, 1; polarization = 0, 0, 2 }"), "parallel");
+    EXPECT_ERROR(cfgOf(std::string(BASE) + "analytic_laser { a0 = 0.1; waist = 2 um; length_1e = 3 um }"), "t_peak");
+    EXPECT_ERROR(cfgOf(std::string(BASE) + "analytic_laser { a0 = 0.1; waist = 2 um; length_1e = 3 um; zeta_peak = 1 um;"
+                       " direction = 1, 0 }"), "three components");
+  }
+
   // ------------------------------------------------------------ output formats
 #if defined(GEMPIC_HAVE_HDF5)
   {

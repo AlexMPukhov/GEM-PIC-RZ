@@ -119,6 +119,22 @@ struct LaserConfig {
   }
 };
 
+// ---------------------------------------------------------------- analytic laser
+// paraxial Gaussian pulse in any direction, evaluated analytically at the particles (analytic_laser.hpp): acts on
+// the push and on the field ionization only, never on the grid
+struct AnalyticLaserConfig {
+  double a0 = 0.0;            // peak normalized vector potential
+  double omega = 1.0;         // frequency / omega0 (= wavenumber / k0)
+  double waist = 1.0;         // w0: 1/e field radius at focus
+  double length_1e = 1.0;     // 1/e half-duration of the field envelope (code time)
+  double focus[3] = {0, 0, 0};
+  double dir[3] = {0, 0, 1};  // unit vector of propagation
+  double pol[3] = {1, 0, 0};  // unit vector of E (perpendicular to dir)
+  double t_peak = 0.0;        // lab time of the envelope peak at the focus
+  double cep = 0.0;
+  int steps_per_period = 32;  // sub-steps per carrier period (Doppler-shifted, in the frame of the particle)
+};
+
 // ---------------------------------------------------------------- flying focus
 // Luminal Bessel pulse (focus-wave mode): a converging conical wave of cone angle theta whose cone angle
 // depends on the frequency, k_perp(omega)^2 = 2 omega kappa - kappa^2 with kappa = omega0 (1 - cos theta), so
@@ -456,6 +472,7 @@ struct Config {
   Units units;
   GridConfig grid;
   std::vector<LaserConfig> lasers;
+  std::vector<AnalyticLaserConfig> analytic_lasers;  // blocks 'analytic_laser'
   FlyingFocusConfig flying_focus;
   PlasmaConfig plasma;
   std::vector<IonConfig> ions;

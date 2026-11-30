@@ -18,6 +18,7 @@ laser { a0 = 2; waist = 8 um; tau_fwhm = 25 fs; zeta_center = 30 um }   # ";" se
 | `constants`| 0 or 1  | named values for the expressions of all blocks   |
 | `grid`     | 1       | reference wavelength, modes, radial grid, window, steps, absorber |
 | `laser`    | 0 … N   | one block per laser pulse                        |
+| `analytic_laser` | 0 … N | analytic laser pulse in any direction, acting on the particles only (push, field ionization) |
 | `plasma`   | 0 or 1  | background plasma: density and profiles, macroparticles |
 | `ion`      | 0 … N   | one block per mobile ion species of the plasma   |
 | `bunch`    | 0 … N   | one block per particle bunch                     |
@@ -284,6 +285,61 @@ back to z = 0, its peak agrees with the paraxial Gaussian started before focus t
 gives the same field to 7·10⁻⁴; the luminal Bessel pulse of the `flying_focus` block written as a file and fed with
 `inject = boundary` reproduces the built-in flying focus after 0.3 mm (peak 0.25 %, rms of the on-axis E_x
 difference 1.3·10⁻³, 0.5 mm: 0.3 % / 1.4·10⁻³). Serial, OpenMP, the emulated GPU and the MPI pipeline give the same fields.
+
+## `analytic_laser` (0 … N blocks)
+
+A paraxial Gaussian pulse in any direction (e.g. across the window, transverse to z), evaluated analytically at
+the 3D position and lab time t = z − ζ of every particle. It acts on the particles only: in the push of the
+streaming particles and of the beam list, and in the field ionization of `ion` blocks (field = grid field +
+pulses). It is never put on the grid, deposited or evolved, and the plasma does not act back on it: meant for
+short pulses that cross a dilute or empty region (a gas, a plasma bubble) over a short distance unchanged. The
+pulses of all blocks add up (crossed pulses, standing waves).
+
+| key | kind | default | meaning |
+|-----|------|---------|---------|
+| `a0` | number | — | peak normalized vector potential eA/(m c) (peak field a0 ω_L, code units) |
+| `wavelength` | length | `lambda0` | wavelength λ_L of the pulse (e.g. a UV harmonic) |
+| `waist` | length | — | w0: 1/e field radius at focus (paraxial: w0 ≳ λ_L; a warning below) |
+| `tau_fwhm` *or* `length_1e` | time / length | — | FWHM of the intensity, or 1/e half-duration of the field envelope (T = τ_FWHM/√(2 ln 2)) |
+| `x_focus`, `y_focus`, `z_focus` | length | 0 | focus (lab coordinates; z = 0 is the start of the simulation) |
+| `direction` | three numbers | 0, 0, 1 | direction of propagation (normalized) |
+| `polarization` | three numbers | x (y for pulses along x) | direction of E; its part perpendicular to `direction` is used |
+| `t_peak` *or* `zeta_peak` | time / length | — | lab time at which the envelope peak passes the focus, or the window coordinate ζ = z_focus − c t_peak at that moment (the slice the pulse meets at the focus) |
+| `cep` | angle | 0 | carrier-envelope phase |
+| `steps_per_period` | integer ≥ 4 | 32 | sub-steps per carrier period (see below) |
+
+With k^ = `direction`, e^ = `polarization`, b^ = k^ × e^ and d = r − r_focus: l = d·k^, X = d·e^, Y = d·b^,
+τ = t − t_peak − l, q = 1 + i l/z_R, z_R = k w0²/2, u = exp(−(X² + Y²)/(w0² q))/q. The pulse is defined by its
+vector potential
+
+`a = Re[−i a0 exp(−τ²/T²) u exp(−i(kτ − cep))] e^`,
+
+E = −∂a/∂t along e^ (with the envelope derivative, so ∫E dt = 0 at every point), B = E along b^, and the
+longitudinal fields of the paraxial beam to first order in 1/(k w0), E_l = Re[(i/k) ∂_X E_X] and B_l = −Re[∂_Y a].
+At the focus a pulse along +z has E_x = a0 k exp(−τ²/T²) cos(k(ζ − ζ_peak) + cep), the convention of the grid
+`laser` (which defines E rather than a, a difference of order 1/(kT)). An electron born at rest at t_b keeps the
+drift u = −a(t_b) + k^ a(t_b)²/2 after a plane pulse.
+
+**Sub-steps.** The carrier of the pulse need not be resolved by the grid. Wherever a pulse can reach a particle in
+a step (envelope and transverse profile above 2·10⁻⁹ of the peak), the step is cut into sub-steps,
+`steps_per_period` per Doppler-shifted period 2π/(k(1 − v·k^)) (plus the envelope and the crossing of the spot):
+the streaming push of a half-cell (the grid field of the half-cell is kept, the pulse field taken at the middle of
+every sub-step), the beam push of a sub-step of `numerics.beam_dz_max`, and the field ionization along the path.
+The ionization rate (ADK, as for `ion` blocks) is integrated over the sub-steps; an electron is born at the time of
+the event inside the path (at the phase of the carrier), at rest relative to the ion, and pushed in the grid field
+and the pulses to the end of the half-cell. Elsewhere nothing changes (results without `analytic_laser` blocks are
+bit-identical to before).
+Freed electrons carry the pulse that freed them (the block with the largest |E| at the birth point; 0 for electrons
+freed by the grid field alone): dataset `/particles/beam/pulse` of the HDF5 files (1 + index of the block), e.g. to
+separate the electrons of several spots from those that the wake itself ionizes.
+
+```
+analytic_laser { a0 = 0.03; wavelength = 266 nm; waist = 0.5 um; tau_fwhm = 10 fs
+                 direction = 1, 0, 0; polarization = 0, 0, 1
+                 z_focus = 100 um; zeta_peak = 60 um }      # crosses the axis at z = 100 um when zeta = 60 um passes
+```
+
+Checks (`tests/analytic_laser.sh`, ctest `analytic_laser_*`): see the README, "Analytic laser pulses".
 
 ## `flying_focus` (0 or 1 block)
 
@@ -913,6 +969,7 @@ p = FromOpenPMDProfile("diag/lasy/laser_00200.h5", "laserEnvelope")
 | `/fields/Ephi`, `Br`, `Ez` | [M+1][Nz+1][Nr] | complex modes on the centres |
 | `/densities/ne_over_n0`, `Zni_over_n0` | [Nz][Nr] | electron density and ion charge density / n0 (m = 0), half-cells × centres |
 | `/particles/beam/x`, `y`, `z`, `zeta`, `ux`, `uy`, `uz`, `charge`, `species` | [Np] | beam list: bunches and trapped particles (species as in `beam_NNNNN.txt`; attribute `bunch_names`) |
+| `/particles/beam/pulse` | [Np] | (with `analytic_laser` blocks) electrons freed by field ionization: 1 + index of the block that freed them (the largest field at the birth), 0 if freed by the grid field alone |
 | `/input_deck` | string | the deck after command-line overrides |
 
 - **Mode convention:** F(r, φ) = F₀(r) + 2 Re Σₘ Fₘ(r) e^{imφ}.

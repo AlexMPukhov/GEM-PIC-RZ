@@ -1447,6 +1447,52 @@ void readOutput(const Block& b, const Deck& d, const Units& u, OutputConfig& O) 
 #endif
 }
 
+void readAnalyticLaser(const Block& b, const Deck& d, const Units& u, AnalyticLaserConfig& A,
+                       std::vector<std::string>& warn) {
+  BlockReader r(b, d, u);
+  A.a0 = r.num("a0", Dim::None);
+  if (!(A.a0 >= 0)) r.failKey("a0", "must not be negative");
+  if (r.has("wavelength")) {
+    const double lam = r.num("wavelength", Dim::Length);
+    if (!(lam > 0)) r.failKey("wavelength", "must be positive");
+    A.omega = 2.0 * PI / lam;
+  }
+  A.waist = r.num("waist", Dim::Length);
+  if (!(A.waist > 0)) r.failKey("waist", "must be positive");
+  if (r.oneOf("tau_fwhm", "length_1e") == 0) A.length_1e = r.num("tau_fwhm", Dim::Time) / std::sqrt(2.0 * std::log(2.0));
+  else A.length_1e = r.num("length_1e", Dim::Length);
+  if (!(A.length_1e > 0)) r.failKey(r.has("tau_fwhm") ? "tau_fwhm" : "length_1e", "must be positive");
+  A.focus[0] = r.num("x_focus", Dim::Length, 0.0);
+  A.focus[1] = r.num("y_focus", Dim::Length, 0.0);
+  A.focus[2] = r.num("z_focus", Dim::Length, 0.0);
+  auto unit = [&](const char* key, double* v) {
+    const auto w = r.vec(key, Dim::None);
+    if (w.size() != 3) r.failKey(key, "expects three components (x, y, z)");
+    const double n = std::sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+    if (!(n > 0) || !std::isfinite(n)) r.failKey(key, "must be a non-zero vector");
+    for (int k = 0; k < 3; ++k) v[k] = w[k] / n;
+  };
+  if (r.has("direction")) unit("direction", A.dir);
+  double p[3] = {1.0, 0.0, 0.0};
+  if (r.has("polarization")) unit("polarization", p);
+  else if (std::fabs(A.dir[0]) > 0.9) p[0] = 0.0, p[1] = 1.0;  // default: x, or y for pulses along x
+  const double pd = p[0] * A.dir[0] + p[1] * A.dir[1] + p[2] * A.dir[2];
+  for (int k = 0; k < 3; ++k) p[k] -= pd * A.dir[k];
+  const double pn = std::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+  if (pn < 1e-6) r.failKey("polarization", "is parallel to the direction");
+  if (r.has("polarization") && std::fabs(pd) > 1e-9)
+    warn.push_back(b.label() + ": polarization not perpendicular to the direction: its perpendicular part is used");
+  for (int k = 0; k < 3; ++k) A.pol[k] = p[k] / pn;
+  // time of the peak at the focus, or the window coordinate zeta = z - t at which it passes the focus
+  if (r.oneOf("t_peak", "zeta_peak") == 0) A.t_peak = r.num("t_peak", Dim::Time);
+  else A.t_peak = A.focus[2] - r.num("zeta_peak", Dim::Length);
+  A.cep = r.num("cep", Dim::Angle, 0.0);
+  A.steps_per_period = int(r.integer("steps_per_period", 32));
+  if (A.steps_per_period < 4) r.failKey("steps_per_period", "must be >= 4");
+  if (A.waist < 2.0 * PI / A.omega)
+    warn.push_back(b.label() + ": waist below the wavelength: the paraxial field (first order in 1/(k w0)) is inaccurate");
+}
+
 void readUndulator(const Block& b, const Deck& d, const Units& u, UndulatorConfig& U) {
   BlockReader r(b, d, u);
   const std::string t = r.word("type", "planar", {"planar", "helical"});
@@ -1796,7 +1842,7 @@ std::vector<std::string> coneGridWarnings(const Config& c) {
 
 Config Config::fromDeck(const Deck& deck, std::vector<std::string>* warnings) {
   std::vector<std::string> warn;
-  deck.checkBlockNames({"constants", "grid", "laser", "flying_focus", "plasma", "ion", "bunch", "undulator", "quadrupole",
+  deck.checkBlockNames({"constants", "grid", "laser", "analytic_laser", "flying_focus", "plasma", "ion", "bunch", "undulator", "quadrupole",
                         "plasma_lens", "solenoid", "chicane", "wall", "dielectric", "bound_electrons", "output", "numerics"});
   Config c;
   g_consts = &c.constants;  // the expressions of all blocks see the constants
@@ -1821,6 +1867,11 @@ Config Config::fromDeck(const Deck& deck, std::vector<std::string>* warnings) {
     LaserConfig L;
     readLaser(*b, deck, c.units, c.grid, L, warn);
     c.lasers.push_back(L);
+  }
+  for (const Block* b : deck.all("analytic_laser")) {
+    AnalyticLaserConfig A;
+    readAnalyticLaser(*b, deck, c.units, A, warn);
+    c.analytic_lasers.push_back(A);
   }
   if (!c.lasers.empty() && c.grid.M < 1)
     throw DeckError(deck.where(grid->line) + ": a laser needs azimuthal mode 1: set grid.m_max >= 1");
@@ -2101,6 +2152,16 @@ std::string Config::summary() const {
            L.profile_fn.text().c_str());
     if (!L.envelope_fn.empty())
       line("        envelope_function(zeta) = %s (tau_FWHM: estimate)", L.envelope_fn.text().c_str());
+  }
+  for (size_t i = 0; i < analytic_lasers.size(); ++i) {
+    const auto& A = analytic_lasers[i];
+    line("analytic_laser[%zu]: a0 = %.4g, lambda = %.4g um, w0 = %.4g um (zR = %.4g um), tau_FWHM = %.4g fs, focus "
+         "(%.4g, %.4g, %.4g) um, direction (%.3g, %.3g, %.3g), E along (%.3g, %.3g, %.3g), peak at the focus at "
+         "t = %.6g fs (zeta = %.6g um); acts on the particles only, %d sub-steps per period",
+         i, A.a0, units.lambda0_um / A.omega, A.waist * um, 0.5 * A.omega * A.waist * A.waist * um,
+         A.length_1e * std::sqrt(2.0 * std::log(2.0)) * fs, A.focus[0] * um, A.focus[1] * um, A.focus[2] * um,
+         A.dir[0], A.dir[1], A.dir[2], A.pol[0], A.pol[1], A.pol[2], A.t_peak * fs, (A.focus[2] - A.t_peak) * um,
+         A.steps_per_period);
   }
   for (const auto& A : boxAdvice())
     line("box for bunch '%s' (v < c): r_max >= %s (%s; now %s), gaps >= %s at both ends (now %s ahead, %s behind "

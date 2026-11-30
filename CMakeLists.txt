@@ -153,6 +153,8 @@ add_test(NAME deck_parser COMMAND test_deck)
 add_executable(test_adk tests/test_adk.cpp)
 target_link_libraries(test_adk gemcore)
 add_test(NAME adk COMMAND test_adk)
+add_executable(test_analytic tests/test_analytic.cpp)
+target_link_libraries(test_analytic gemcore)
 
 add_executable(solver_source tests/solver_source.cpp)
 target_link_libraries(solver_source gemcore)
@@ -195,6 +197,18 @@ endif()
 
 # launch guard: more launcher tasks than MPI ranks (srun without PMI support) stops the run at once
 add_test(NAME launch_guard COMMAND sh ${CMAKE_SOURCE_DIR}/tests/launch_guard.sh $<TARGET_FILE:gempic_rz>)
+
+# analytic laser pulses (block analytic_laser): field, drift, beam push, ionization; device emulation = serial
+foreach(b IN LISTS GEMPIC_TEST_BACKENDS)
+  add_test(NAME analytic_laser_${b}
+    COMMAND sh ${CMAKE_SOURCE_DIR}/tests/analytic_laser.sh $<TARGET_FILE:gempic_rz> $<TARGET_FILE:check_physics>
+            $<TARGET_FILE:test_analytic> $<TARGET_FILE:compare_columns> ${b})
+endforeach()
+if(TARGET gempic_rz_gpuemu)
+  add_test(NAME analytic_laser_gpu_emulation
+    COMMAND sh ${CMAKE_SOURCE_DIR}/tests/analytic_laser.sh $<TARGET_FILE:gempic_rz_gpuemu> $<TARGET_FILE:check_physics>
+            $<TARGET_FILE:test_analytic> $<TARGET_FILE:compare_columns> openmp)
+endif()
 
 # MPI pipeline (2-4 ranks; MPIEXEC_PREFLAGS e.g. for a batch system)
 if(GEMPIC_HAVE_MPI AND GEMPIC_HAVE_HDF5)

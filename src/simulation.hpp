@@ -24,6 +24,7 @@
 #include "config.hpp"
 #include "engine.hpp"
 #include "external.hpp"
+#include "analytic_laser.hpp"
 #include "fields.hpp"
 #include "grid.hpp"
 #include "ionization.hpp"
@@ -145,6 +146,8 @@ class Simulation {
   std::vector<double> undK;      // tapered undulators: tables of B0(z)
   std::vector<MagnetV> magV;     // transport elements
   ExternalV ext;                 // view of undV
+  std::vector<AnalyticPulseV> anV;  // analytic laser pulses (blocks analytic_laser)
+  AnalyticV an;                    // view of anV
   RadParams rad;                 // radiation reaction of the beam list (numerics.radiation_reaction)
 
   void beginStep();  // Delta of this step, matrices of the field solver
@@ -294,6 +297,10 @@ class Simulation {
   // all streaming particles through half-cell n (threads > 1: OpenMP, per-thread buffers)
   void pushStreamSlice(int n, double s1, int threads);
   void ionize(Particle& p, double E1, double E0, double dt, std::vector<Particle>& bornOut);
+  // analytic lasers: ionization along the path of nsub sub-steps (start x0, y0, z0, zeta0; velocity v; grid field
+  // f1 at the start, f0 at the end, linear in between); freed electrons are pushed to the end of the path (zeta1)
+  void ionizeAnalytic(Particle& p, double x0, double y0, double z0, double zeta0, double vx, double vy, double vz,
+                      double dt, int nsub, const EB& f1, const EB& f0, double zeta1, std::vector<Particle>& bornOut);
   double fieldBound(const Fields& F, int n) const;
   void absorber(double s);  // at level s (flying focus: the incident field of that level)
 
