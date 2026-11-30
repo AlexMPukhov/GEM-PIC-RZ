@@ -754,6 +754,30 @@ cross a dilute region or the empty bubble over a few micrometres unchanged, and 
   - OpenMP, the GPU emulation and a real GPU (RTX 5090, `backend = cuda`) reproduce the serial tables; the MPI
     pipeline (`tests/mpi.sh` part 13: 1 rank pipelined identical, 3 ranks and 3 ranks on the device = serial).
 
+## Ionization electrons from short sources (`numerics.trap_gamma_ion`, `ionized_source_weight`)
+
+The slice march counts a streaming macroparticle as the plasma of one level step Δ that every level brings again:
+its deposit q dt/Δ over the time dt it spends in a half-cell gives the quasi-static density, which piles up as
+1/(1 − v_z) for electrons that move with the wake. For electrons born from a source that is short in z (an
+ionizing spot of a side pulse, a thin dopant layer) these copies do not exist: an electron that has advanced D in z
+since its birth would have copies from atoms at z − D only. Near trapping (γ ≈ 20, dt ≈ 2γ²h ≈ 160 µm per half-cell
+of 0.2 µm, Δ = 0.05 µm at the spot) the default counts the charge of the forming bunch hundreds of times; its field
+near the axis heats the bunch transversely and sets its length, in proportion to the dopant density.
+
+- `numerics.trap_gamma_ion = 0`: ionization electrons leave the stream as soon as they advance `trap_advance` steps
+  in z (then the beam list, or the stream of the next level for v_z < `vz_beam`), while `trap_gamma` keeps the sheath
+  and laser electrons of the plasma streaming. Their trapping is then followed over the real lab distance.
+- `numerics.ionized_source_weight = true`: the deposit of an ionization electron born in the current level is
+  multiplied by n(z_mid − D)/n(z_mid) of its ion block, the exact quasi-static density for a z-dependent source.
+- Both are off by default (bit-identical to earlier versions: all ctests, and the tables of two ionization decks
+  compared byte by byte against the previous binary).
+- **Check** (`tests/ionized_trapping.sh`, ctest `ionized_trapping_*`; a crossed-pulse spot in a 1 nC bubble): with
+  both keys the trapped bunch is the same at dopant densities 10¹⁵ and 10¹³ cm⁻³ (centroid 100.1346 and
+  100.1359 µm, rms length 80.6 and 80.5 nm, u⊥ 0.0162 and 0.0163); with the defaults at 10¹⁵ cm⁻³ the bunch sits
+  at 97.95 µm with 244 nm and u⊥ = 0.29. Backends and the MPI pipeline (`tests/mpi.sh` part 14) reproduce the serial code.
+- Cost: slow electrons stay streaming over several levels; a side-injection run took 2.7× longer near the ionizing
+  pulses.
+
 ## Numerical Cherenkov radiation
 
 **Test.** A short ultra-relativistic bunch (1 pC, γ = 1000, σ_r = 2 k0⁻¹,
