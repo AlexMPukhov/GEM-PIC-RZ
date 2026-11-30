@@ -210,6 +210,20 @@ if(TARGET gempic_rz_gpuemu)
             $<TARGET_FILE:test_analytic> $<TARGET_FILE:compare_columns> openmp)
 endif()
 
+# ionization electrons from short sources (numerics.trap_gamma_ion, ionized_source_weight): the trapped bunch does not
+# depend on the dopant density; backend = serial on a short dopant layer
+foreach(b IN LISTS GEMPIC_TEST_BACKENDS)
+  if(NOT b STREQUAL "serial")
+    add_test(NAME ionized_trapping_${b}
+      COMMAND sh ${CMAKE_SOURCE_DIR}/tests/ionized_trapping.sh $<TARGET_FILE:gempic_rz> $<TARGET_FILE:compare_columns> ${b})
+  endif()
+endforeach()
+if(TARGET gempic_rz_gpuemu)
+  add_test(NAME ionized_trapping_gpu_emulation
+    COMMAND sh ${CMAKE_SOURCE_DIR}/tests/ionized_trapping.sh $<TARGET_FILE:gempic_rz_gpuemu> $<TARGET_FILE:compare_columns>
+            openmp quick)
+endif()
+
 # MPI pipeline (2-4 ranks; MPIEXEC_PREFLAGS e.g. for a batch system)
 if(GEMPIC_HAVE_MPI AND GEMPIC_HAVE_HDF5)
   add_test(NAME mpi_pipeline

@@ -23,6 +23,9 @@
 #      1 rank pipelined = serial (identical), 3 ranks (also on the device) and a 3 -> 2 rank restart = serial
 #  13. analytic laser pulses (tests/analytic_inject.deck: a side pulse ionizes a dopant in a beam-driven wake, a
 #      pulse along -z crosses the driver): 1 rank pipelined = serial (identical), 3 ranks (also on the device) = serial
+#  14. ionization electrons from a short dopant layer with numerics.trap_gamma_ion = 0 and ionized_source_weight
+#      (tests/analytic_inject.deck with an own He+ profile at z = 4 ... 6 um): 1 rank pipelined = serial (identical),
+#      3 ranks (also on the device) = serial
 # usage: sh tests/mpi.sh <gempic_rz> <compare_columns> <mpiexec> [extra mpiexec flags]
 set -e
 abspath() { (cd "$(dirname "$1")" && echo "$(pwd)/$(basename "$1")"); }
@@ -203,6 +206,20 @@ if [ -n "$DEV" ]; then
   for f in axis_00020.txt map_00020.txt bunches.txt ionization.txt; do "$CMP" aser/$f adv/$f 1e-6 1e-9; done
 fi
 echo "  analytic laser pulses (ionization in the wake, beam push): 1 rank pipelined, 3 ranks = serial$([ -n "$DEV" ] && echo ", also on the device")"
+# ionization electrons from a short source: per-level source table on every rank, ids of the level of birth
+sed 's/^ion .*/ion He { element = He;  charge_state = 1;  ionization = adk;  profile = own;  density = 1e15 cm^-3;  r_max = 3 um;  mobile = false;  z_points = 4, 4.001, 5.999, 6 um;  z_values = 0, 1, 1, 0 }/' \
+  "$SRC/tests/analytic_inject.deck" > short.deck
+IT="numerics.backend=serial numerics.trap_gamma_ion=0 numerics.ionized_source_weight=true"
+"$EXE" short.deck $IT output.dir=iser > iser.log
+GEMPIC_PIPELINE=1 "$EXE" short.deck $IT output.dir=ip1 > ip1.log
+for f in axis_00020.txt map_00020.txt bunches.txt ionization.txt; do "$CMP" iser/$f ip1/$f 0 0; done
+run 3 short.deck $IT output.dir=imp > imp.log
+for f in axis_00020.txt map_00020.txt bunches.txt ionization.txt; do "$CMP" iser/$f imp/$f 1e-6 1e-9; done
+if [ -n "$DEV" ]; then
+  GEMPIC_PIPELINE_ENGINE=1 OMP_NUM_THREADS=2 runx 3 "$DEV" short.deck $IT $DB output.dir=idv > idv.log
+  for f in axis_00020.txt map_00020.txt bunches.txt ionization.txt; do "$CMP" iser/$f idv/$f 1e-6 1e-9; done
+fi
+echo "  ionization electrons from a short source (trap_gamma_ion, ionized_source_weight): 1 rank pipelined, 3 ranks = serial$([ -n "$DEV" ] && echo ", also on the device")"
 rc=0
 run 3 "$DECK" $C output.dir=w output.walltime_hours=1e-5 > w1.log || rc=$?
 if [ $rc -ne 3 ]; then echo "expected exit code 3 at the wall-time limit, got $rc"; exit 1; fi
