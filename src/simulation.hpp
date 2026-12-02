@@ -123,6 +123,7 @@ class Simulation {
   std::vector<std::vector<double>> exitStates;  // per ion block: atoms per charge state leaving the window
   std::vector<double> freedCharge;           // per ion block: charge freed in the last step [code]
   double sliceFieldBound = 0.0;              // upper bound of |E| on the two slices of the current push
+  SourceV src;                               // numerics.ionized_source_weight: table of this level (beginStep)
   double s0 = 0.0;
   int step_no = 0;
   long n_restreamed = 0, n_trapped_total = 0;
@@ -151,6 +152,7 @@ class Simulation {
   RadParams rad;                 // radiation reaction of the beam list (numerics.radiation_reaction)
 
   void beginStep();  // Delta of this step, matrices of the field solver
+  void sourceTable();  // numerics.ionized_source_weight: the table src of this level
 
   // metal wall (block 'wall'): the solver boundary of level s, particles are lost at r >= rWall (r_max without a
   // wall); maskWall zeroes the stored fields outside the wall

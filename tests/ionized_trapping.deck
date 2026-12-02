@@ -1,0 +1,37 @@
+# Ionization electrons from a z-localized source trapped in a beam-driven bubble (tests/ionized_trapping.sh):
+# two crossed analytic pulses (266 nm, w0 = 1 um, 12 fs) focused on the axis at z = 150 um, fired when the bubble
+# centre (zeta = 144 um) passes, ionize a thin neutral He layer (z = 149.5 ... 150.5 um, r < 0.4 um). The freed electrons
+# slip back through the bubble and are trapped near zeta = 104 um, where the potential has fallen by m c^2.
+# The trapping happens in the slice march of the level of birth: with the defaults the stream deposit piles their
+# charge up as for a source present at every level; numerics.trap_gamma_ion = 0 and ionized_source_weight = true
+# count it as it is (README "Ionization electrons from short sources").
+grid {
+  lambda0       = 1 um;   m_max = 1
+  radial_grid   = table
+  r_points      = 0, 2.5, 15, 50 um
+  dr_points     = 0.05, 0.05, 0.5, 1.5 um
+  r_max         = 50 um
+  zeta_grid     = table
+  zeta_points   = 0, 136, 140, 148, 152, 220 um
+  dzeta_points  = 0.25, 0.25, 0.05, 0.05, 0.25, 0.25 um
+  window_length = 220 um
+  z_grid        = table
+  z_points      = 0, 148, 149.4, 150.6, 152, 168, 600 um
+  dz_points     = 5, 5, 0.1, 0.1, 1, 5, 5 um
+  z_end         = 450 um
+  r_absorber    = 45 um
+}
+plasma { density = 1e17 cm^-3;  z_points = 0, 50, 1000 um;  z_values = 0, 1, 1;  r_max = 40 um;  ppc_r = 2;  ppc_phi = 8 }
+bunch driver {
+  charge = 1000 pC;  energy = 500 MeV
+  sigma_x = 4 um;  emittance_x = 2 um;  sigma_z = 10 um;  zeta_center = 190 um
+  macroparticles = 200000
+}
+ion He { element = He;  ionization = adk;  profile = own;  density = 1e15 cm^-3;  r_max = 0.4 um;  mobile = false
+  z_points = 149.5, 149.501, 150.499, 150.5 um;  z_values = 0, 1, 1, 0 }
+analytic_laser { a0 = 0.01;  wavelength = 266 nm;  waist = 1 um;  tau_fwhm = 12 fs;  steps_per_period = 32
+  direction = 1, 0, 0;  polarization = 0, 1, 0;  z_focus = 150 um;  zeta_peak = 144 um }
+analytic_laser { a0 = 0.01;  wavelength = 266 nm;  waist = 1 um;  tau_fwhm = 12 fs;  steps_per_period = 32
+  direction = 0, 1, 0;  polarization = 1, 0, 0;  z_focus = 150 um;  zeta_peak = 144 um }
+output { dir = ionized_trapping_out;  every = 0;  maps = false }
+numerics { seed = 5;  trap_gamma = 30;  vz_beam = 0.9;  beam_dz_max = 1.6 um }
