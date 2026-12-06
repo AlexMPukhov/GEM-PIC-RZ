@@ -573,6 +573,7 @@ bool PipelineRun::pushBeamParticle(Particle& p, const Fields& F0, const Fields* 
     if (S.rad.model != RAD_OFF) addExternal(S.ext, p.x, p.y, p.z, fr);
     addExternal(S.ext, p.x, p.y, p.z, f, pdz);
     if (S.an.any() && analyticBeamStep(S.an, p, f, pdz, num.beam_vay ? 1 : 0)) {  // analytic lasers: sub-steps
+      decayStep(S.rad, p, gm, dt);
       if (p.zeta < 0.0 || std::hypot(p.x, p.y) >= rmax) p.status = 2;
       continue;
     }
@@ -581,6 +582,7 @@ bool PipelineRun::pushBeamParticle(Particle& p, const Fields& F0, const Fields* 
     else boris(p.ux, p.uy, p.uz, f, p.qm, dt);
     radiate(S.rad, p, p0.ux, p0.uy, p0.uz, p0.x, p0.y, p0.zeta, p0.z, fr, dt,
             S.rad.model != RAD_OFF ? radUndulatorFactor(S.ext, p0.z) : 1.0);
+    decayStep(S.rad, p, gm, dt);
     gm = gammaOf(p);
     p.x += p.ux / gm * dt; p.y += p.uy / gm * dt;
     p.zeta += (p.uz / gm - 1.0) * dt;
