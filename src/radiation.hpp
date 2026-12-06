@@ -52,11 +52,6 @@ struct RadParams {
 enum { DECAY_TWO_BODY = 1, DECAY_MICHEL = 2 };
 
 GEM_HD inline double decayUniform(uint64_t key, uint64_t d) { return uniform01(key + d * 0x9E3779B97F4A7C15ULL); }
-GEM_HD inline uint64_t decayBits(double x) {
-  union { double d; uint64_t u; } b;
-  b.d = x;
-  return b.u;
-}
 
 // decay of an unstable bunch particle over one sub-step dt (lab time): the macroparticle keeps its orbit and loses
 // weight, q -> q exp(-dtau / tau) with the proper time dtau = dt (1/gamma0 + 1/gamma1) / 2 (g0: gamma before the
@@ -120,11 +115,11 @@ GEM_HD inline void decayStep(const RadParams& R, Particle& p, double g0, double 
 }
 
 // start of the decay clock of a macroparticle of a bunch with decay products: remaining proper lifetime
-// p.w = -tau ln(U) and the tag p.Zi of the decay angles, from the state of the particle at loading
-inline void decayArm(const RadParams& R, Particle& p) {
+// p.w = -tau ln(U) and the tag p.Zi of the decay angles, from the seed, the bunch and the number k of the
+// macroparticle in the loading order of its bunch (no floating-point value enters: the same on every build)
+inline void decayArm(const RadParams& R, Particle& p, uint64_t k) {
   if (p.sp < 0 || p.sp >= R.ndecay || R.prod1[p.sp] == 0) return;
-  const uint64_t key = mix64(R.seed ^ 0xA53C10C7ULL ^ mix64(decayBits(p.x) ^ mix64(decayBits(p.y) ^ mix64(decayBits(p.zeta) ^
-                       mix64(decayBits(p.ux) ^ mix64(decayBits(p.uy) ^ mix64(decayBits(p.uz) ^ uint64_t(p.sp))))))));
+  const uint64_t key = mix64(R.seed ^ 0xA53C10C7ULL ^ mix64((uint64_t(p.sp) << 48) ^ k));
   p.w = -log(fmax(decayUniform(key, 0), 1e-300)) / R.decay[p.sp];
   p.Zi = int(mix64(key + 0x51ED270B1ULL) >> 33);
 }

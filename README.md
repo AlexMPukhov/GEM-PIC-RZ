@@ -1412,7 +1412,8 @@ bunch carbon  { particle.mass = 11.9967 u;  particle.charge = 6;  energy = 52.9 
     accepted by A. Pukhov on 2026-12-06; `decay_products = off` switches back to the weight loss. The in-place
     scheme below is how the condition "no breeding" is met. Every macroparticle **turns into one
     macroparticle of the daughter with the same weight** at its own decay time, so the number of macroparticles
-    never grows. The decay time is drawn when the bunch is loaded (proper lifetime −τ ln U, carried by the
+    never grows. The decay time is drawn when the bunch is loaded (proper lifetime −τ ln U from the seed
+    `numerics.radiation_seed` and the number of the macroparticle in its bunch, carried by the
     particle and counted down with its proper time; for a muon born from a pion, at its birth), so the decays
     follow the exponential law exactly and do not depend on the step, the backend or the number of ranks. The
     daughter keeps the position and the sign of the charge; the neutrinos are not followed. The daughters form
@@ -1463,20 +1464,20 @@ Checks (ctest `muon_<backend>`, `tests/muon.sh`; ctest `pion_decay_<backend>`, `
 | openPMD file of α particles (`particle.mass = 4.001506 u; particle.charge = 2`, 100 pC) | charge 2 e, mass, Σ weighting × 2 e = 100 pC | 2 e, 4.001506 u, 100 pC |
 | switches: `decay = off` for µ⁻, `decay = on` for a pion bunch; `lifetime` for a species given by its mass | 100 pC; the exponential law | 100.0000 pC; 99.1659 pC; 99.9731 pC |
 | decay over 1 m, 100 pC: µ⁻ 500 MeV; π⁻ 2 GeV; π⁺ 2 GeV with `lifetime = 2 ns` | 100 pC × exp(−z/(βγcτ)): 99.9731, 99.1659, 89.6704 pC | 99.9731, 99.1659, 89.6704 pC (all printed digits) |
-| π → µ ν (`tests/pion_decay.deck`: 20000 π⁻ of 500 MeV with `lifetime = 40 ps`, 20000 π⁻ of 2 GeV with 10 ps, 20000 π⁺ of 500 MeV with the pion lifetime; vacuum, 5 cm) | macroparticles conserved; N exp(−z/(βγcτ)) at 51 planes | pions + muons = 20000 at every step; at 5 cm 7936 / 6729 / 19970 pions (expected 7872.4 / 6722.4 / 19971.4; largest deviation over all planes 1.9 / 1.1 / 0.7 σ of the binomial law) |
+| π → µ ν (`tests/pion_decay.deck`: 20000 π⁻ of 500 MeV with `lifetime = 40 ps`, 20000 π⁻ of 2 GeV with 10 ps, 20000 π⁺ of 500 MeV with the pion lifetime; vacuum, 5 cm) | macroparticles conserved; N exp(−z/(βγcτ)) at 51 planes | pions + muons (+ electrons) = 20000 at every step; at 5 cm 7801 / 6751 / 19969 pions (expected 7872.4 / 6722.4 / 19971.4; largest deviation over all planes 1.2 / 1.5 / 1.3 σ of the binomial law) |
 | every muon in the pion frame | E\* = 109.7782 MeV, p\* = 29.7921 MeV/c | γ(E − βp_z) = E\* within 5 × 10⁻¹², \|p\*\| within 6 × 10⁻¹¹ |
-| muon spectrum in the lab (kinetic energy) | flat on [264.16, 530.62] MeV (500 MeV pions), [1121.48, 2032.94] MeV (2 GeV); mean 397.39 / 1577.21 MeV; rms 76.92 / 263.12 MeV | edges [264.16, 530.62], [1121.49, 2032.92]; mean 396.89 / 1576.43 MeV (−0.7 / −0.3 σ); rms 76.63 / 262.41 MeV; Kolmogorov–Smirnov D√n = 0.91 / 0.74 (1 % level 1.63; n = 12064 / 13271) |
-| largest muon angle | asin(p\*/(m_µ βγ)) = 63.094 / 18.434 mrad | 63.094 / 18.434 mrad; ⟨p_T⟩ = 23.44 MeV/c (π p\*/4 = 23.40) |
+| muon spectrum in the lab (kinetic energy) | flat on [264.16, 530.62] MeV (500 MeV pions), [1121.48, 2032.94] MeV (2 GeV); mean 397.39 / 1577.21 MeV; rms 76.92 / 263.12 MeV | edges [264.17, 530.59], [1121.70, 2032.91]; mean 397.17 / 1581.42 MeV (−0.3 / +1.8 σ); rms 76.82 / 264.61 MeV; Kolmogorov–Smirnov D√n = 0.77 / 1.35 (1 % level 1.63; n = 12199 / 13249) |
+| largest muon angle | asin(p\*/(m_µ βγ)) = 63.094 / 18.434 mrad | 63.094 / 18.434 mrad; ⟨p_T⟩ = 23.42 / 23.32 MeV/c (π p\*/4 = 23.40) |
 | weights | a pion and the muon it turns into have the same weight | identical (spread 0) |
-| µ → e ν ν̄ (`tests/muon_products.deck`: 40000 µ⁻ of 500 MeV and 40000 µ⁺ of γ = 2 with `lifetime = 4 ps`; vacuum, 5 mm): muons left | N exp(−z/(βγcτ)): 19109.1 / 3602.4 at 5 mm | 19128 / 3533 (largest deviation over 50 planes 1.8 / 2.4 σ) |
-| electrons with v_z ≥ 0.8 c (the others leave the beam list) | decays × (1 − f), f = 0.9(1 − β)/(1 − 0.8β) = 0.0650 / 0.3925: 19515.0 / 22152.6 | 19530 of 20872 decays (+0.4 σ) / 22116 of 36467 (−0.4 σ) |
-| electrons boosted back to the muon frame (sample not touched by the cut, n = 19312 / 21786) | Michel distribution F(x) = x³(2 − x); mean energy (7/20) m_µ = 36.980 MeV; isotropic | x ≤ 0.99999; Kolmogorov–Smirnov D√n = 0.84 / 0.71 (1 % level 1.63); mean 36.894 / 37.046 MeV (−1.1 / +0.9 σ); cos θ\*: D√n = 1.12 / 0.78 |
-| lab spectrum of the electrons of the monoenergetic muons | boosted Michel distribution (quadrature over the angle); mean 227.64 / 99.74 MeV; end point γ(1 + β) m_µ/2 = 601.01 / 197.16 MeV | D√n = 1.08 / 1.10; mean 225.84 / 100.04 MeV; largest 596.85 / 196.57 MeV |
-| chain π → µ → e (40000 π⁻ of 2 GeV, `lifetime = 1 ps`, `product_lifetime = 2 ps`; 5 mm) | Bateman populations averaged over the flat muon spectrum: 13444.8 pions, 19593.4 muons, 6892.9 electrons with v_z ≥ 0.8 c | 13399, 19749, 6761 (largest deviations 2.3, 2.0, 1.8 σ) |
-| macroparticles of that run | beam list at the end + returned to streaming = loaded | 104298 + 15702 = 120000 |
-| engine and MPI with decay products | serial run | OpenMP engine identical (`bunches.txt`, 510 and 408 rows); MPI: see below |
+| µ → e ν ν̄ (`tests/muon_products.deck`: 40000 µ⁻ of 500 MeV and 40000 µ⁺ of γ = 2 with `lifetime = 4 ps`; vacuum, 5 mm): muons left | N exp(−z/(βγcτ)): 19109.1 / 3602.4 at 5 mm | 19002 / 3544 (largest deviation over 50 planes 1.9 / 1.6 σ) |
+| electrons with v_z ≥ 0.8 c (the others leave the beam list) | decays × (1 − f), f = 0.9(1 − β)/(1 − 0.8β) = 0.0650 / 0.3925: 19632.8 / 22145.9 | 19615 of 20998 decays (−0.5 σ) / 22170 of 36456 (+0.3 σ) |
+| electrons boosted back to the muon frame (sample not touched by the cut, n = 19425 / 21801) | Michel distribution F(x) = x³(2 − x); mean energy (7/20) m_µ = 36.980 MeV; isotropic | x ≤ 0.99999; Kolmogorov–Smirnov D√n = 1.16 / 1.05 (1 % level 1.63); mean 37.148 / 37.065 MeV (+2.1 / +1.1 σ); cos θ\*: D√n = 0.87 / 1.43 |
+| lab spectrum of the electrons of the monoenergetic muons | boosted Michel distribution (quadrature over the angle); mean 227.64 / 99.74 MeV; end point γ(1 + β) m_µ/2 = 601.01 / 197.16 MeV | D√n = 1.28 / 1.21; mean 229.54 / 100.23 MeV; largest 595.25 / 196.18 MeV |
+| chain π → µ → e (40000 π⁻ of 2 GeV, `lifetime = 1 ps`, `product_lifetime = 2 ps`; 5 mm) | Bateman populations averaged over the flat muon spectrum: 13444.8 pions, 19593.4 muons, 6892.9 electrons with v_z ≥ 0.8 c | 13239, 19832, 6865 (largest deviations 2.3, 2.8, 0.4 σ) |
+| macroparticles of that run | beam list at the end + returned to streaming = loaded | 104360 + 15640 = 120000 |
+| engine, GPU and MPI with decay products | serial run | OpenMP engine identical (`bunches.txt`, 510 and 408 rows); CUDA build on an RTX 5090 (other compiler and machine): both tables within 10⁻¹², 15640 = 15640 particles returned to streaming; MPI: see below |
 | `decay_products = off` | weight loss, 1 pC × exp(−z/(βγcτ)) = 0.393619 pC, 20000 pions, no muon bunch | 0.3936 pC, 20000 |
-| MPI | serial run | 1 rank pipelined identical; 3 and 4 ranks, a 3 → 2 rank restart and the device emulation agree to 1e-6 (wake orbits; decay with the mean-field push) |
+| MPI | serial run | 1 rank pipelined identical; 3 and 4 ranks, a 3 → 2 rank restart and the device emulation agree to 1e-6 (wake orbits; weight-loss decay with the mean-field push); decays with products (π → µ, µ → e, the chain): 1 rank pipelined identical, 3 ranks, mean-field push on 4 ranks, a 3 → 2 rank restart and the device emulation agree to 10⁻⁹, the same number of particles returned to streaming |
 
 The test also runs on a GPU (`sh tests/muon.sh build-gpu/gempic_rz cuda`: passed on an RTX 5090 with the same numbers).
 

@@ -255,7 +255,13 @@ void Simulation::initBunches(int only) {
   struct Arm {
     Simulation& S;
     size_t first;
-    ~Arm() { for (size_t i = first; i < S.beam.size(); ++i) decayArm(S.rad, S.beam[i]); }
+    ~Arm() {
+      uint64_t k[DECAY_MAX_BUNCHES] = {};
+      for (size_t i = first; i < S.beam.size(); ++i) {
+        Particle& p = S.beam[i];
+        if (p.sp >= 0 && p.sp < DECAY_MAX_BUNCHES) decayArm(S.rad, p, k[p.sp]++);
+      }
+    }
   } arm{*this, beam.size()};
   std::normal_distribution<double> nd(0.0, 1.0);
   std::uniform_real_distribution<double> ud(0.0, 1.0);
