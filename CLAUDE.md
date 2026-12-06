@@ -176,3 +176,14 @@ Read this first. README.md is the user documentation; docs/ holds the details.
     species name, BlockReader::name). ctest deck_parser. QUARZ and VLPL read the common names as aliases on their
     branches `deck-standard`; the private repository VLPL-Family has the survey and the cross-code caveats.
   - Open physics issue: density down-ramp injection vs FBPIC (attributed to the GT2 choice; GT1 future work).
+  - **Muons, pions, heavy bunch particles** (branch `muon-species`, 2026-12-06; README "Muons, pions and other heavy
+    bunch particles", ctest muon_*, a part of tests/mpi.sh, examples/muon_taper/): `bunch.species` muon-/muon+/pion-/
+    pion+/antiproton (PDG masses in units.hpp), `bunch.mass` + `charge_number = 1 | -1` for anything else,
+    `bunch.decay` (+ `lifetime`): weight loss q -> q exp(-dt/(gamma tau)) in the four copies of the beam push
+    (decayStep in radiation.hpp, rates in RadParams; no random numbers, serial = MPI). Simple version on purpose: the
+    decay products are not followed (pi -> mu nu with two-body kinematics was proposed to Alexander, not decided).
+    Motivation: plasma acceleration of muons / pions (CERN mini-workshop March 2027, AWAKE). The example holds a
+    500 MeV muon in one wake bucket behind a 1 GeV, 5 nC electron driver by a falling density n(z) ~ 1/xi(z)^2
+    (Pukhov & Kostyukov, PRE 77, 025401 (2008), for a driver at c). Driver emittance, bucket number and design
+    gradient of the example are Claude's choices for a demonstration, not Alexander's 2023 set-up: ask him.
+    Known limit: a slow bunch with its own space charge needs Delta (1/beta - 1) << sigma_z (README).

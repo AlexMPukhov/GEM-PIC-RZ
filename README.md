@@ -148,6 +148,7 @@ numerics { ... }    algorithm parameters               (optional)
 | `examples/gas_jet/` | LWFA in a gas jet whose density profile is read from a file (`plasma.density_file`): sample tables n(z) and n(r, z) in cm⁻³ |
 | `examples/ionization_injection.deck` | ionization injection: N⁵⁺ dopant field-ionized to N⁶⁺/N⁷⁺ by an a0 = 2 pulse (ADK, NIST energies) |
 | `examples/dwa_proton_microbuncher/` | dielectric wakefield structure (quartz-lined copper tube, Petrenko & Sheinman, RuPAC 2016): 600 MeV, 5 nC drive beam in a tapered FODO channel (BBU), proton microbuncher, chicane and proton "klystron"; deck generator `make_deck.py` (README there) |
+| `examples/muon_taper/` | a 500 MeV muon (or pion, with decay) behind a 1 GeV, 5 nC electron driver in a plasma whose density falls along z, n(z) ∝ 1/ξ(z)², so that the slow muon stays in one bucket of the wake; deck generator `make_deck.sh`, `run.sh`, `plot.py` (README there) |
 
 ## Agent skill
 
@@ -232,6 +233,7 @@ deck of the skill for 3 steps with the real executable. Details and the result o
 | `tests/long_wake.sh`, `tests/long_wake.deck` | long linear plasma wake (`numerics.predictor`): k_p amplitude of the on-axis E_z against the linear theory, no growth from step to step; the old prediction (`level`) must grow, per backend |
 | `tests/quad_edges.sh` | element edges inside the sub-steps of the beam push: a FODO of six quadrupoles with the edges off the 5 mm sub-steps and a hard-edge solenoid against the linear optics of `tests/transport_expect.awk` (README "Corrections", item 10) |
 | `tests/proton.sh` | proton bunches (400 GeV): energy in `bunches.txt`, quadrupole and plasma lens with the gradients scaled by Bρ against the linear optics of `tests/transport_expect.awk` (planes swapped by the positive charge) |
+| `tests/muon.sh`, `tests/muon_wake.deck`, `tests/muon_decay.deck`, `tests/muon_orbit.awk` | muons and pions (`bunch.species`, `bunch.mass`, `bunch.decay`): test bunches in a linear plasma wake against the 1D equations of motion of the heavy mass (slip through two plasma periods, energy oscillation), µ⁺ against µ⁻, mass + charge number against the named species, decay against exp(−z/(βγcτ)), deck errors |
 | `tests/cherenkov.sh` | numerical Cherenkov: ζ-Nyquist field energy of a relativistic bunch in vacuum and in plasma, with and without the beam filter |
 | `tests/azimuthal_copies.sh` | `bunch.azimuthal_copies`: a centred bunch loaded with 4 turned copies keeps the mode m = 1 at round-off (on-axis E_x 1e-14 against 3e-5 for random loading) with the same wake, charge and size; an offset bunch has its centroid at (x0, y0) |
 | `tests/chain.sh`, `tests/chain_fel.deck` | chained runs: openPMD hand-off (moments of the selected beam against python on the stage-1 file), thin chicane on the particle data (shift R56 δ − delay), FEL power growth in the reduced undulator stage; ctest `mpi_chain`: stage 2 on 2 MPI ranks = 1 rank |
@@ -1361,6 +1363,58 @@ sub-step average). Planar undulator, K = 1, γ = 2·10⁵, 100 periods of 1 mm: 
 (10 GeV, 4 × 2.5 mrad × 0.2 m, Λ = 2.1): zero-loss fraction 0.1212 against e^{−Λ} = 0.1217, mean Λm₁ and variance
 Λm₂ (1.015, statistical error ~1 %); no energy gain (Gaussian: 24 % of the particles).
 
+## Muons, pions and other heavy bunch particles (`bunch.species`, `bunch.mass`, `bunch.decay`)
+
+A bunch may consist of any particle with the charge ±e. The charge-to-mass ratio is stored per particle, so all
+beam pushes (serial, engine on CPU and GPU, MPI pipeline, mean-field push), the transport elements, the radiation
+reaction (∝ M⁻³) and the output use the mass of the bunch.
+
+```
+bunch witness { species = muon-;  energy = 500 MeV;  ... }                     # kinetic energy (gamma - 1) M c^2
+bunch pions   { species = pion+;  decay = on;  ... }                           # weight loss with c tau = 7.8045 m
+bunch kaons   { mass = 493.677 MeV/c^2;  charge_number = -1;  decay = on;  lifetime = 12.38 ns;  ... }
+```
+
+- **Species:** `electron`, `positron`, `proton`, `antiproton`, `muon-`, `muon+` (105.6583755 MeV/c²), `pion-`,
+  `pion+` (139.57039 MeV/c²); short forms `mu-`, `mu+`, `pi-`, `pi+`. Any other mass: `mass` (units `m_e`, `m_mu`,
+  `m_pi`, `m_p`, `u`, `MeV/c^2`, `GeV/c^2`) with `charge_number = 1 | -1`. Multiply charged bunch particles are not
+  available (ions of the plasma are, see "Mobile ions").
+- **Energies** in the deck, in `bunches.txt` and in the summary are kinetic energies of that mass; momenta in the
+  particle files and the normalized emittance are in units of M c; the openPMD files carry the mass.
+- **Slow particles:** the beam push advances every particle from the plane z to z + Δ and moves it in ζ by
+  (v_z/c − 1) c Δt exactly, so a particle of any γ falls back correctly (a 500 MeV muon, γ = 5.7, by 15.6 mm per
+  metre). Particles slower than `numerics.vz_min` (0.8 c: γ < 1.67) return to the streaming particles and are not
+  meant to be bunch particles. Two things to watch:
+  - the window must hold the path of the bunch in ζ: Δζ = ∫ (1/β − 1) dz;
+  - a slow bunch with a noticeable space charge needs steps with Δ (1/β − 1) ≪ σ_z: within a step the bunch moves
+    through its own field of the level s⁰, which stays where the bunch was. A 100 pC muon bunch of 500 MeV,
+    σ_z = 200 µm, in vacuum loses 95 keV per particle over 1 m with Δ = 2 cm (slip 310 µm per step), 22 keV with
+    5 mm and 0.2 keV (nothing) with 1 mm; test bunches are not affected (1 pC: 1 keV with 2 cm).
+- **Decay** (`decay = on`, off by default): every macroparticle keeps its orbit and loses weight with its proper
+  time, q → q exp(−Δt/(γτ)), per sub-step of the beam push with the mean of 1/γ before and after it. The built-in
+  proper lifetimes are 2.1969811 µs for muons (cτ = 658.64 m) and 26.033 ns for charged pions (cτ = 7.8045 m);
+  `lifetime` sets another one. The charge of the bunch in `bunches.txt` is the surviving charge. There is no random
+  number in it, so the result is the same on every backend and rank count, and the current of the bunch falls
+  smoothly. **The decay products are not followed:** a pion does not turn into a muon (and a neutrino), a muon not
+  into an electron. Following π → μ ν needs the two-body kinematics (the muon takes 0.573–1 of the pion's energy
+  and an angle up to 29.8 MeV/c / p_μ) and a second species created during the run; not done.
+
+Checks (ctest `muon_<backend>`, `tests/muon.sh`; part of `tests/mpi.sh`):
+
+| check | reference | result |
+|---|---|---|
+| µ⁻, µ⁺, π⁻ test bunches of 500 MeV in a linear plasma wake (7 × 10¹⁴ cm⁻³, weak 10 GeV driver, 17 cm): ⟨ζ⟩ and energy at every step | the 1D equations of motion of the mass M in the on-axis E_z(ζ) of the run (`tests/muon_orbit.awk`, RK4), i.e. the orbits of the 1D wake Hamiltonian H = γ − u_z − (q/M) ∫E_z dζ | µ: slip 2652 µm (13 c/ω_p, two plasma periods) within 0.05 µm, energy oscillation of 1.03 MeV within 0.010 MeV; π⁻: slip 4194 µm within 0.03 µm, 0.66 MeV within 0.008 MeV. The same reference with the electron or the proton mass misses by 5.3 and 480 MeV |
+| slip of the muon over 17 cm | (1/β − 1) z of the initial energy: 2647.4 µm | 2652.2 µm (the muon is slower on average: 0.18 %) |
+| µ⁺ against µ⁻ at the same phase | opposite energy change | ratio −1.003 |
+| `mass = 105.6583755 MeV/c^2; charge_number = -1` | `species = mu-` | energies agree to 0.0002 MeV (different random sample) |
+| decay over 1 m, 100 pC: µ⁻ 500 MeV; π⁻ 2 GeV; π⁺ 2 GeV with `lifetime = 2 ns` | 100 pC × exp(−z/(βγcτ)): 99.9731, 99.1659, 89.6704 pC | 99.9731, 99.1659, 89.6704 pC (all printed digits) |
+| MPI | serial run | 1 rank pipelined identical; 3 and 4 ranks, a 3 → 2 rank restart and the device emulation agree to 1e-6 (wake orbits; decay with the mean-field push) |
+
+The test also runs on a GPU (`sh tests/muon.sh build-gpu/gempic_rz cuda`: passed on an RTX 5090 with the same numbers).
+
+Example: `examples/muon_taper/`, a muon behind an electron driver in a plasma whose density falls along z so that
+the muon stays in one bucket of the wake (README there).
+
 ## Corrections of earlier versions
 
 1. **Bunch self-fields** (found with the ion-collapse benchmark). Bunches now start with their relativistic vacuum
@@ -1475,7 +1529,7 @@ sub-step average). Planar undulator, K = 1, γ = 2·10⁵, 100 periods of 1 mm: 
 - **Input deck:** the deck, with physical units, validation and overrides, replaces the `key=value` command-line parameters.
 - **Several laser pulses:** each pulse has its own wavelength, focal position (initialized with wavefront curvature and Gouy phase), polarization (linear at any angle, or circular) and CEP.
 - **Plasma profiles:** a piecewise-linear longitudinal profile, and a uniform, parabolic-channel or tabulated radial profile.
-- **Several bunches:** electrons, positrons or protons (the charge-to-mass ratio is stored per particle), Gaussian or flat-top shape, offsets, and a waist position.
+- **Several bunches:** electrons, positrons, protons, muons, pions or any other particle of the charge ±e, with optional decay (the charge-to-mass ratio is stored per particle), Gaussian or flat-top shape, offsets, and a waist position.
 - **Ions:** mobile ion species and field ionization (see above).
 - **Free-hand grids** along r, ζ and z, and **undulators** acting on the particles (see above).
 - **Lasers from and to LASY files:** import (exact propagation, boundary injection) and export of envelope files.
