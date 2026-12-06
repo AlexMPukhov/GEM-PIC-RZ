@@ -1167,9 +1167,10 @@ struct Simulation::OpenPMDSink : Simulation::Sink {
         Writer::attr(ds, "weightingPower", 0.0);
         Writer::attr(ds, "unitSI", si.T0);
       }
-      // real particles per macroparticle: |q| Q0 / e (all S.beam particles carry one elementary charge)
+      // real particles per macroparticle: |q| Q0 / (|Z| e), Z = charge number of the bunch particles
       {
-        for (size_t k = 0; k < np; ++k) col[k] = std::fabs(ps[k]->q) * Q0 / E_CHARGE_C;
+        const double zabs = (Sp_.id >= 0) ? std::fabs(S.cfg.bunches[size_t(Sp_.id)].charge_number) : 1.0;
+        for (size_t k = 0; k < np; ++k) col[k] = std::fabs(ps[k]->q) * Q0 / (E_CHARGE_C * zabs);
         Handle ds(Wr.plain(sg + "/weighting", {np}, col.data()), H5Dclose, "weighting");
         Writer::attr(ds, "unitDimension", unitDim(0, 0, 0, 0));
         Writer::attr(ds, "timeOffset", 0.0);
@@ -1177,7 +1178,7 @@ struct Simulation::OpenPMDSink : Simulation::Sink {
         Writer::attr(ds, "weightingPower", 1.0);
         Writer::attr(ds, "unitSI", 1.0);
       }
-      const double qsign = (Sp_.id >= 0) ? (S.cfg.bunches[size_t(Sp_.id)].qm < 0 ? -1.0 : 1.0) : -1.0;
+      const double qsign = (Sp_.id >= 0) ? S.cfg.bunches[size_t(Sp_.id)].charge_number : -1.0;  // charge [e]
       {
         Handle h(Wr.groups(sg + "/charge"), H5Gclose, "charge");
         Writer::attr(h, "unitDimension", unitDim(0, 0, 1, 1));

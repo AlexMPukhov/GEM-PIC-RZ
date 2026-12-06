@@ -261,9 +261,10 @@ struct BunchConfig {
   std::string name;
   double qm = -1.0;         // charge-to-mass ratio [e/m_e]: -1 electron, +1 positron, +m_e/m_p proton, ...
   double mass = 1.0;        // particle mass [m_e]; the charge of a particle is +e or -e
+  double charge_number = -1.0;  // charge of one particle [e] (bunch.charge_number: any value, e.g. 6 for C6+)
   std::string species = "electrons";  // for messages: electrons, positrons, protons, mu-, pi+, ...
   const char* speciesName() const { return species.c_str(); }
-  // decay (bunch.decay): proper lifetime [1/omega0], 0 = stable. The macroparticles lose weight,
+  // decay (bunch.decay; on by default for muons and pions): proper lifetime [1/omega0], 0 = stable. The macroparticles lose weight,
   // q -> q exp(-dt / (gamma tau)); the decay products are not followed.
   double lifetime = 0.0;
   double charge = 0.0;      // total charge [code units], signed

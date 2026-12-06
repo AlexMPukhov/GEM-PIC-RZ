@@ -1363,22 +1363,28 @@ sub-step average). Planar undulator, K = 1, γ = 2·10⁵, 100 periods of 1 mm: 
 (10 GeV, 4 × 2.5 mrad × 0.2 m, Λ = 2.1): zero-loss fraction 0.1212 against e^{−Λ} = 0.1217, mean Λm₁ and variance
 Λm₂ (1.015, statistical error ~1 %); no energy gain (Gaussian: 24 % of the particles).
 
-## Muons, pions and other heavy bunch particles (`bunch.species`, `bunch.mass`, `bunch.decay`)
+## Muons, pions and other heavy bunch particles (`bunch.species`, `bunch.mass`, `bunch.charge_number`, `bunch.decay`)
 
-A bunch may consist of any particle with the charge ±e. The charge-to-mass ratio is stored per particle, so all
-beam pushes (serial, engine on CPU and GPU, MPI pipeline, mean-field push), the transport elements, the radiation
-reaction (∝ M⁻³) and the output use the mass of the bunch.
+A bunch may consist of particles of any mass and any charge. The charge-to-mass ratio is stored per particle, so
+all beam pushes (serial, engine on CPU and GPU, MPI pipeline, mean-field push), the transport elements and the
+output use the mass and charge of the bunch.
 
 ```
 bunch witness { species = muon-;  energy = 500 MeV;  ... }                     # kinetic energy (gamma - 1) M c^2
-bunch pions   { species = pion+;  decay = on;  ... }                           # weight loss with c tau = 7.8045 m
-bunch kaons   { mass = 493.677 MeV/c^2;  charge_number = -1;  decay = on;  lifetime = 12.38 ns;  ... }
+bunch pions   { species = pion+;  ... }                                        # decays: weight loss, c tau = 7.8045 m
+bunch stable  { species = pion+;  decay = off;  ... }                          # the same without decay
+bunch kaons   { mass = 493.677 MeV/c^2;  charge_number = -1;  lifetime = 12.38 ns;  ... }
+bunch carbon  { mass = 11.9967 u;  charge_number = 6;  energy = 52.9 GeV;  ... }   # C6+, energy of the whole ion
 ```
 
 - **Species:** `electron`, `positron`, `proton`, `antiproton`, `muon-`, `muon+` (105.6583755 MeV/c²), `pion-`,
-  `pion+` (139.57039 MeV/c²); short forms `mu-`, `mu+`, `pi-`, `pi+`. Any other mass: `mass` (units `m_e`, `m_mu`,
-  `m_pi`, `m_p`, `u`, `MeV/c^2`, `GeV/c^2`) with `charge_number = 1 | -1`. Multiply charged bunch particles are not
-  available (ions of the plasma are, see "Mobile ions").
+  `pion+` (139.57039 MeV/c²); short forms `mu-`, `mu+`, `pi-`, `pi+`. Any other particle: `mass` (units `m_e`,
+  `m_mu`, `m_pi`, `m_p`, `u`, `MeV/c^2`, `GeV/c^2`, `kg`) with `charge_number`, the charge of one particle in units
+  of e (any value except 0, default 1; e.g. 6 for C⁶⁺, −1 for K⁻). The key is not called `charge` because
+  `bunch.charge` is the total charge of the bunch. The charge state of a bunch particle is fixed (no ionization or
+  stripping; the ions of the plasma do ionize, see "Mobile ions"). The radiation reaction (∝ M⁻³) is implemented
+  for the charge ±e only and is refused for other charge numbers. In the openPMD files `charge` is
+  charge_number × e and `weighting` the number of real particles.
 - **Energies** in the deck, in `bunches.txt` and in the summary are kinetic energies of that mass; momenta in the
   particle files and the normalized emittance are in units of M c; the openPMD files carry the mass.
 - **Slow particles:** the beam push advances every particle from the plane z to z + Δ and moves it in ζ by
@@ -1390,10 +1396,11 @@ bunch kaons   { mass = 493.677 MeV/c^2;  charge_number = -1;  decay = on;  lifet
     through its own field of the level s⁰, which stays where the bunch was. A 100 pC muon bunch of 500 MeV,
     σ_z = 200 µm, in vacuum loses 95 keV per particle over 1 m with Δ = 2 cm (slip 310 µm per step), 22 keV with
     5 mm and 0.2 keV (nothing) with 1 mm; test bunches are not affected (1 pC: 1 keV with 2 cm).
-- **Decay** (`decay = on`, off by default): every macroparticle keeps its orbit and loses weight with its proper
-  time, q → q exp(−Δt/(γτ)), per sub-step of the beam push with the mean of 1/γ before and after it. The built-in
-  proper lifetimes are 2.1969811 µs for muons (cτ = 658.64 m) and 26.033 ns for charged pions (cτ = 7.8045 m);
-  `lifetime` sets another one. The charge of the bunch in `bunches.txt` is the surviving charge. There is no random
+- **Decay** (`decay`, `lifetime`): muons and pions carry their proper lifetimes, 2.1969811 µs (cτ = 658.64 m) and
+  26.033 ns (cτ = 7.8045 m), and **decay by default**; `decay = off` switches it off (default on for muons and
+  pions: accepted by A. Pukhov on 2026-12-06). Any other species decays when it is given a `lifetime`; `lifetime`
+  also replaces the built-in value. Every macroparticle keeps its orbit and loses weight with its proper
+  time, q → q exp(−Δt/(γτ)), per sub-step of the beam push with the mean of 1/γ before and after it. The charge of the bunch in `bunches.txt` is the surviving charge. There is no random
   number in it, so the result is the same on every backend and rank count, and the current of the bunch falls
   smoothly. **The decay products are not followed:** a pion does not turn into a muon (and a neutrino), a muon not
   into an electron. Following π → μ ν needs the two-body kinematics (the muon takes 0.573–1 of the pion's energy
@@ -1407,6 +1414,9 @@ Checks (ctest `muon_<backend>`, `tests/muon.sh`; part of `tests/mpi.sh`):
 | slip of the muon over 17 cm | (1/β − 1) z of the initial energy: 2647.4 µm | 2652.2 µm (the muon is slower on average: 0.18 %) |
 | µ⁺ against µ⁻ at the same phase | opposite energy change | ratio −1.003 |
 | `mass = 105.6583755 MeV/c^2; charge_number = -1` | `species = mu-` | energies agree to 0.0002 MeV (different random sample) |
+| arbitrary charge-to-mass ratio: C⁶⁺ (`mass = 11.9967085 u; charge_number = 6`, 52.88 GeV) and antiprotons (4.44 GeV) at the γ of the muon in the same wake | the same 1D equations with the force Z e E_z | C⁶⁺: ⟨ζ⟩ within 0.001 µm (slip 2647 µm), energy within 0.031 MeV of a swing of 6.20 MeV (the reference with the charge +e misses by 5.2 MeV); energy change C⁶⁺/µ⁺ at the same phase 5.993 (6); antiprotons 0.005 µm, 0.010 MeV of 0.97 MeV |
+| openPMD file of α particles (`mass = 4.001506 u; charge_number = 2`, 100 pC) | charge 2 e, mass, Σ weighting × 2 e = 100 pC | 2 e, 4.001506 u, 100 pC |
+| switches: `decay = off` for µ⁻, `decay = on` for a pion bunch; `lifetime` for a species given by its mass | 100 pC; the exponential law | 100.0000 pC; 99.1659 pC; 99.9731 pC |
 | decay over 1 m, 100 pC: µ⁻ 500 MeV; π⁻ 2 GeV; π⁺ 2 GeV with `lifetime = 2 ns` | 100 pC × exp(−z/(βγcτ)): 99.9731, 99.1659, 89.6704 pC | 99.9731, 99.1659, 89.6704 pC (all printed digits) |
 | MPI | serial run | 1 rank pipelined identical; 3 and 4 ranks, a 3 → 2 rank restart and the device emulation agree to 1e-6 (wake orbits; decay with the mean-field push) |
 
@@ -1529,7 +1539,7 @@ the muon stays in one bucket of the wake (README there).
 - **Input deck:** the deck, with physical units, validation and overrides, replaces the `key=value` command-line parameters.
 - **Several laser pulses:** each pulse has its own wavelength, focal position (initialized with wavefront curvature and Gouy phase), polarization (linear at any angle, or circular) and CEP.
 - **Plasma profiles:** a piecewise-linear longitudinal profile, and a uniform, parabolic-channel or tabulated radial profile.
-- **Several bunches:** electrons, positrons, protons, muons, pions or any other particle of the charge ±e, with optional decay (the charge-to-mass ratio is stored per particle), Gaussian or flat-top shape, offsets, and a waist position.
+- **Several bunches:** electrons, positrons, protons, muons, pions or particles of any mass and charge (ions of a fixed charge state), with decay of the unstable ones (the charge-to-mass ratio is stored per particle), Gaussian or flat-top shape, offsets, and a waist position.
 - **Ions:** mobile ion species and field ionization (see above).
 - **Free-hand grids** along r, ζ and z, and **undulators** acting on the particles (see above).
 - **Lasers from and to LASY files:** import (exact propagation, boundary injection) and export of envelope files.
