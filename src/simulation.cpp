@@ -35,6 +35,14 @@ Simulation::Simulation(const Config& c, const std::string& restartFile, bool use
   rad.model = cfg.numerics.radiation_reaction;
   rad.K = 3.8615926796e-13 * 2.0 * PI / (cfg.units.lambda0_um * 1e-6);  // reduced Compton wavelength * k0
   rad.seed = mix64(uint64_t(cfg.numerics.radiation_seed) * 0xD1B54A32D192ED03ULL + 0x5ad1a7e0ULL);
+  for (size_t b = 0; b < cfg.bunches.size(); ++b)
+    if (cfg.bunches[b].lifetime > 0) {
+      if (b >= size_t(DECAY_MAX_BUNCHES))
+        throw std::runtime_error("bunch '" + cfg.bunches[b].name + "': decay is available for the first " +
+                                 std::to_string(DECAY_MAX_BUNCHES) + " bunch blocks of the deck");
+      rad.decay[b] = 1.0 / cfg.bunches[b].lifetime;
+      rad.ndecay = std::max(rad.ndecay, int(b) + 1);
+    }
   {
     std::vector<double> nodes(Nz + 1);
     for (int n = 0; n <= Nz; ++n) nodes[n] = cfg.grid.zetaNode(n);
@@ -1086,6 +1094,7 @@ void Simulation::pushBeamParticle(Particle& p) {
       if (rad.model != RAD_OFF) addExternal(ext, p.x, p.y, p.z, fr);
       addExternal(ext, p.x, p.y, p.z, f, dz);
       if (an.any() && analyticBeamStep(an, p, f, dz, cfg.numerics.beam_vay ? 1 : 0)) {  // analytic lasers: sub-steps
+        decayStep(rad, p, gm, dt);
         if (p.zeta < 0.0 || std::hypot(p.x, p.y) >= rmax) p.status = 2;
         continue;
       }
@@ -1094,6 +1103,7 @@ void Simulation::pushBeamParticle(Particle& p) {
       else boris(p.ux, p.uy, p.uz, f, p.qm, dt);
       radiate(rad, p, p0.ux, p0.uy, p0.uz, p0.x, p0.y, p0.zeta, p0.z, fr, dt,
               rad.model != RAD_OFF ? radUndulatorFactor(ext, p0.z) : 1.0);
+      decayStep(rad, p, gm, dt);
       gm = gammaOf(p);
       p.x += p.ux / gm * dt; p.y += p.uy / gm * dt;
       p.zeta += (p.uz / gm - 1.0) * dt;

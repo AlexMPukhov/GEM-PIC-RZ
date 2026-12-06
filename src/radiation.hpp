@@ -33,11 +33,28 @@ namespace gem {
 
 enum { RAD_OFF = 0, RAD_CLASSICAL = 1, RAD_STOCHASTIC = 2, RAD_GAUSSIAN = 3 };
 
+constexpr int DECAY_MAX_BUNCHES = 16;  // bunch blocks that can decay (bunch.decay): the first 16 of the deck
+
 struct RadParams {
   int model = RAD_OFF;
   double K = 0.0;          // hbar omega0 / (m_e c^2)
   uint64_t seed = 0;
+  // decay of the bunch particles (bunch.decay): 1 / (proper lifetime) per bunch index [omega0], 0 = stable
+  int ndecay = 0;          // bunches in the table (0: nothing decays)
+  double decay[DECAY_MAX_BUNCHES] = {};
 };
+
+// decay of an unstable bunch particle over one sub-step dt (lab time): the macroparticle keeps its orbit and loses
+// weight, q -> q exp(-dtau / tau) with the proper time dtau = dt (1/gamma0 + 1/gamma1) / 2 (g0: gamma before the
+// push, p: the particle after it). Deterministic: no noise, the same on every backend and rank count; the decay
+// products are not followed.
+GEM_HD inline void decayStep(const RadParams& R, Particle& p, double g0, double dt) {
+  if (R.ndecay == 0 || p.sp < 0 || p.sp >= R.ndecay) return;
+  const double rate = R.decay[p.sp];
+  if (rate == 0.0) return;
+  const double g1 = sqrt(1.0 + p.ux * p.ux + p.uy * p.uy + p.uz * p.uz);
+  p.q *= exp(-rate * fabs(dt) * 0.5 * (1.0 / g0 + 1.0 / g1));
+}
 
 constexpr double RAD_ALPHA = 7.2973525693e-3;
 // undulator variance factor (radUndulatorFactor): F(K) = A K + 1 / (1 + a K + b K^2)

@@ -259,9 +259,13 @@ struct IonConfig {
 struct BunchConfig {
   enum class Shape { Gaussian, Flattop, Function, File };
   std::string name;
-  double qm = -1.0;         // charge-to-mass ratio [e/m_e]: -1 electron, +1 positron, +m_e/m_p proton
-  double mass = 1.0;        // particle mass [m_e]
-  const char* speciesName() const { return mass > 1.0 ? "protons" : (qm < 0 ? "electrons" : "positrons"); }
+  double qm = -1.0;         // charge-to-mass ratio [e/m_e]: -1 electron, +1 positron, +m_e/m_p proton, ...
+  double mass = 1.0;        // particle mass [m_e]; the charge of a particle is +e or -e
+  std::string species = "electrons";  // for messages: electrons, positrons, protons, mu-, pi+, ...
+  const char* speciesName() const { return species.c_str(); }
+  // decay (bunch.decay): proper lifetime [1/omega0], 0 = stable. The macroparticles lose weight,
+  // q -> q exp(-dt / (gamma tau)); the decay products are not followed.
+  double lifetime = 0.0;
   double charge = 0.0;      // total charge [code units], signed
   double charge_pC = 0.0;   // |charge| in pC, for printing
   double gamma = 1000.0;

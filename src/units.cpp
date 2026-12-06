@@ -39,6 +39,7 @@ const Row TABLE[] = {
     {"fs", Dim::Time, 1.0, false},
     {"ps", Dim::Time, 1e3, false},
     {"ns", Dim::Time, 1e6, false},
+    {"us", Dim::Time, 1e9, false},
     {"1/w0", Dim::Time, 1.0, true},
     {"T0", Dim::Time, 2.0 * PI, true},
     // density
@@ -75,6 +76,10 @@ const Row TABLE[] = {
     {"amu", Dim::Mass, U_OVER_ME, true},
     {"m_p", Dim::Mass, MP_OVER_ME, true},
     {"m_e", Dim::Mass, 1.0, true},
+    {"m_mu", Dim::Mass, MMU_OVER_ME, true},
+    {"m_pi", Dim::Mass, MPI_OVER_ME, true},
+    {"MeV/c^2", Dim::Mass, 1.0 / MC2_MEV, true},
+    {"GeV/c^2", Dim::Mass, 1e3 / MC2_MEV, true},
     {"kg", Dim::Mass, 1.0 / 9.1093837015e-31, true},
     // dimensionless
     {"%", Dim::None, 0.01, false},
@@ -109,12 +114,12 @@ const char* dimUnitsHelp(Dim d) {
   switch (d) {
     case Dim::None: return "no unit, or %";
     case Dim::Length: return "nm, um, mm, cm, m; normalized: k0^-1 (= 1/k0 = c/w0), lambda0";
-    case Dim::Time: return "as, fs, ps, ns; normalized: 1/w0, T0 (laser periods)";
+    case Dim::Time: return "as, fs, ps, ns, us; normalized: 1/w0, T0 (laser periods)";
     case Dim::Density: return "cm^-3, m^-3; normalized: n_c";
     case Dim::Charge: return "fC, pC, nC, uC, C, e (elementary charges)";
     case Dim::Energy: return "eV, keV, MeV, GeV, TeV (kinetic energy)";
     case Dim::Angle: return "rad, mrad, urad, deg";
-    case Dim::Mass: return "u (= amu), m_p, m_e, kg";
+    case Dim::Mass: return "u (= amu), m_p, m_e, m_mu, m_pi, MeV/c^2, GeV/c^2, kg";
     case Dim::Field: return "T, mT, kG, G";
     case Dim::Gradient: return "T/m, T/mm, kT/m";
   }

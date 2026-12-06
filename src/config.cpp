@@ -1183,6 +1183,7 @@ void readBunchFile(const Block& b, const Deck& d, const Units& u, const GridConf
     g2 += f.q / Q * (gm - g1) * (gm - g1);
   }
   B.qm = imp.charge_sign;
+  B.species = imp.charge_sign < 0 ? "electrons" : "positrons";
   B.charge = imp.charge_sign * Q;
   B.charge_pC = u.codeToPC(Q);
   B.gamma = g1;
@@ -1232,9 +1233,41 @@ void readBunch(const Block& b, const Deck& d, const Units& u, const GridConfig& 
     readBunchFile(b, d, u, g, B, warn);
     return;
   }
-  const std::string sp = r.word("species", "electron", {"electron", "positron", "proton"});
-  B.mass = (sp == "proton") ? MP_OVER_ME : 1.0;
-  B.qm = ((sp == "electron") ? -1.0 : 1.0) / B.mass;
+  // species: a named particle, or any mass with the charge +e / -e (mass, charge_number)
+  double tau = 0.0;  // proper lifetime known for the species [1/omega0]
+  if (r.has("mass")) {
+    if (r.has("species")) r.failKey("mass", "give either 'species' or 'mass' (with charge_number), not both");
+    B.mass = r.num("mass", Dim::Mass);
+    if (!(B.mass > 0)) r.failKey("mass", "must be positive");
+    const long zc = r.integer("charge_number", 1);
+    if (zc != 1 && zc != -1) r.failKey("charge_number", "must be 1 or -1 (bunch particles carry the charge +e or -e)");
+    B.qm = double(zc) / B.mass;
+    char nm[64];
+    std::snprintf(nm, sizeof nm, "particles (%.6g m_e, %s)", B.mass, zc > 0 ? "+e" : "-e");
+    B.species = nm;
+  } else {
+    if (r.has("charge_number")) r.failKey("charge_number", "goes with 'mass' (a named species has its own charge)");
+    const std::string sp = r.word("species", "electron", {"electron", "positron", "proton", "antiproton", "muon-",
+                                                         "muon+", "pion-", "pion+", "mu-", "mu+", "pi-", "pi+"});
+    const bool mu = sp.compare(0, 2, "mu") == 0, pi = sp.compare(0, 2, "pi") == 0;
+    const bool neg = sp == "electron" || sp == "antiproton" || sp.back() == '-';
+    B.mass = mu ? MMU_OVER_ME : pi ? MPI_OVER_ME : (sp == "proton" || sp == "antiproton") ? MP_OVER_ME : 1.0;
+    B.qm = (neg ? -1.0 : 1.0) / B.mass;
+    B.species = mu ? (neg ? "mu-" : "mu+") : pi ? (neg ? "pi-" : "pi+") : sp + "s";
+    tau = (mu ? TAU_MU_FS : pi ? TAU_PI_FS : 0.0) * u.omega0_per_fs();
+  }
+  // decay: weight loss with the proper lifetime (off by default)
+  if (r.has("lifetime")) {
+    tau = r.num("lifetime", Dim::Time);
+    if (!(tau > 0)) r.failKey("lifetime", "must be positive");
+  }
+  if (r.flag("decay", false)) {
+    if (!(tau > 0))
+      r.failKey("decay", "this species has no built-in lifetime: give 'lifetime' (proper lifetime, e.g. 26.033 ns)");
+    B.lifetime = tau;
+  } else if (r.has("lifetime")) {
+    r.failKey("lifetime", "is used only with decay = on");
+  }
   // charge: magnitude from the deck, sign from the species
   const double q = std::fabs(r.num("charge", Dim::Charge));
   if (!(q > 0)) r.failKey("charge", "must not be zero");
@@ -2275,6 +2308,9 @@ std::string Config::summary() const {
          (B.shape == BunchConfig::Shape::Gaussian || B.shape == BunchConfig::Shape::File ? B.sigma_z : B.length) * um,
          (B.shape == BunchConfig::Shape::File ? B.file_center : B.zeta_center) * um,
          B.macroparticles);
+    if (B.lifetime > 0)
+      line("        decay: c tau = %.6g m, decay length gamma beta c tau = %.6g m (weight loss; products not followed)",
+           B.lifetime * um * 1e-6, std::sqrt(B.gamma * B.gamma - 1.0) * B.lifetime * um * 1e-6);
     if (B.shape == BunchConfig::Shape::File)
       line("        from %s (rms length %.4g um, extent %.4g ... %.4g um)", B.file_info.c_str(), B.sigma_z * um,
            B.zeta_min * um, B.zeta_max * um);
