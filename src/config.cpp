@@ -1009,8 +1009,8 @@ void readIon(const Block& b, const Deck& d, const Units& u, const GridConfig& g,
     I.mass = el->mass_u * U_OVER_ME;
     I.ip_eV = el->ip_eV;
   } else {
-    I.mass = r.num("particle.mass", Dim::Mass);
-    if (!(I.mass > 0)) r.failKey("particle.mass", "must be positive");
+    I.mass = r.num("mass", Dim::Mass);
+    if (!(I.mass > 0)) r.failKey("mass", "must be positive");
   }
   // ---- ionization
   I.ionization = (r.word("ionization", "none", {"none", "adk"}) == "adk");
