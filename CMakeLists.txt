@@ -311,6 +311,11 @@ if(GEMPIC_HAVE_HDF5)
   foreach(b IN LISTS GEMPIC_TEST_BACKENDS)
     add_test(NAME proton_${b} COMMAND sh ${CMAKE_SOURCE_DIR}/tests/proton.sh $<TARGET_FILE:gempic_rz> ${b})
   endforeach()
+  # muons and pions: orbits in a linear wake against the 1D equations of motion (heavy mass), decay against
+  # exp(-z / (beta gamma c tau)), mass + charge_number
+  foreach(b IN LISTS GEMPIC_TEST_BACKENDS)
+    add_test(NAME muon_${b} COMMAND sh ${CMAKE_SOURCE_DIR}/tests/muon.sh $<TARGET_FILE:gempic_rz> ${b})
+  endforeach()
   # beams from files (openPMD, native), selection, resampling, Fawley shot noise
   add_test(NAME beam_import
     COMMAND sh ${CMAKE_SOURCE_DIR}/tests/beam_import.sh $<TARGET_FILE:gempic_rz> $<TARGET_FILE:compare_columns>)

@@ -220,6 +220,29 @@ if [ -n "$DEV" ]; then
   for f in axis_00020.txt map_00020.txt bunches.txt ionization.txt; do "$CMP" iser/$f idv/$f 1e-6 1e-9; done
 fi
 echo "  ionization electrons from a short source (trap_gamma_ion, ionized_source_weight): 1 rank pipelined, 3 ranks = serial$([ -n "$DEV" ] && echo ", also on the device")"
+# heavy bunch particles and their decay: muons and pions in a linear wake (beam pushes continued across the ranks:
+# the muons fall back through the blocks), decay as weight loss with the mean-field push, restart
+MU="numerics.backend=serial"
+"$EXE" "$SRC/tests/muon_wake.deck" $MU output.dir=mser > mser.log
+GEMPIC_PIPELINE=1 "$EXE" "$SRC/tests/muon_wake.deck" $MU output.dir=mp1 > mp1.log
+for f in axis_00017.txt bunches.txt; do "$CMP" mser/$f mp1/$f 0 0; done
+run 3 "$SRC/tests/muon_wake.deck" $MU output.dir=mmp > mmp.log
+for f in axis_00017.txt bunches.txt; do "$CMP" mser/$f mmp/$f 1e-6 1e-9; done
+MD="numerics.backend=serial numerics.beam_field=mean"
+"$EXE" "$SRC/tests/muon_decay.deck" $MD output.dir=dser > dser.log
+run 4 "$SRC/tests/muon_decay.deck" $MD output.dir=dmp > dmp.log
+"$CMP" dser/bunches.txt dmp/bunches.txt 1e-6 1e-9
+run 3 "$SRC/tests/muon_decay.deck" $MD output.dir=dck grid.z_end=0.5m output.checkpoint_every=25 > dck1.log
+run 2 "$SRC/tests/muon_decay.deck" $MD output.dir=dck output.checkpoint_every=25 --restart latest > dck2.log
+"$CMP" dser/bunches.txt dck/bunches.txt 1e-6 1e-9
+if [ -n "$DEV" ]; then
+  GEMPIC_PIPELINE_ENGINE=1 OMP_NUM_THREADS=2 runx 3 "$DEV" "$SRC/tests/muon_wake.deck" $DB output.dir=mdv > mdv.log
+  for f in axis_00017.txt bunches.txt; do "$CMP" mser/$f mdv/$f 1e-6 1e-9; done
+  GEMPIC_PIPELINE_ENGINE=1 OMP_NUM_THREADS=2 runx 3 "$DEV" "$SRC/tests/muon_decay.deck" $DB numerics.beam_field=mean \
+    output.dir=ddv > ddv.log
+  "$CMP" dser/bunches.txt ddv/bunches.txt 1e-6 1e-9
+fi
+echo "  muons and pions (wake orbits, decay with the mean-field push): 1 rank pipelined, 3 and 4 ranks, 3 -> 2 rank restart = serial$([ -n "$DEV" ] && echo ", also on the device")"
 rc=0
 run 3 "$DECK" $C output.dir=w output.walltime_hours=1e-5 > w1.log || rc=$?
 if [ $rc -ne 3 ]; then echo "expected exit code 3 at the wall-time limit, got $rc"; exit 1; fi

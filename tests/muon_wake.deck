@@ -1,0 +1,43 @@
+# Muons and pions as test particles in a linear plasma wake (tests/muon.sh): the driver and plasma of
+# tests/long_wake.deck (7e14 cm^-3, c/omega_p = 200.8486 um, weak 10 GeV electron driver, here n_b/n0 = 0.02),
+# steps of 1 cm, 17 cm of plasma. The wake moves with c; a muon of 500 MeV (gamma = 5.73) falls back by
+# (1/beta - 1) z = 2.6 mm = 13 c/omega_p over the run, i.e. through two plasma periods.
+grid {
+  lambda0       = 63.0986 um
+  m_max         = 0
+  radial_grid   = uniform
+  dr            = 20.0849 um      # 0.1 c/omega_p
+  r_max         = 1205.09 um      # 6 c/omega_p
+  dzeta         = 12.5530 um      # 1/16 c/omega_p
+  window_length = 12050.92 um     # 60 c/omega_p
+  dz            = 10 mm
+  z_end         = 170 mm
+}
+plasma {
+  density  = 7.0e14 cm^-3
+  r_max    = 1004.24 um           # 5 c/omega_p
+  ppc_r    = 4;  ppc_phi = 1
+}
+bunch driver {
+  charge         = 300 pC
+  energy         = 10 GeV
+  sigma_x        = 200.849 um     # 1 c/omega_p
+  emittance_x    = 1 um
+  sigma_z        = 200.849 um
+  zeta_center    = 11046.7 um     # 55 c/omega_p
+  macroparticles = 50000
+}
+# test bunches (1e-6 pC, cold, on the axis), kinetic energy 500 MeV
+bunch mu_a  { species = muon-;  charge = 1e-6 pC;  energy = 500 MeV;  sigma_x = 5 um;  emittance_x = 0 um
+              sigma_z = 2 um;  zeta_center = 9038 um;  macroparticles = 200 }
+bunch mu_b  { species = mu-;    charge = 1e-6 pC;  energy = 500 MeV;  sigma_x = 5 um;  emittance_x = 0 um
+              sigma_z = 2 um;  zeta_center = 8737 um;  macroparticles = 200 }
+bunch mu_p  { species = muon+;  charge = 1e-6 pC;  energy = 500 MeV;  sigma_x = 5 um;  emittance_x = 0 um
+              sigma_z = 2 um;  zeta_center = 9038 um;  macroparticles = 200 }
+bunch pi_a  { species = pion-;  charge = 1e-6 pC;  energy = 500 MeV;  sigma_x = 5 um;  emittance_x = 0 um
+              sigma_z = 2 um;  zeta_center = 8436 um;  macroparticles = 200 }
+# the muon again, given by its mass and charge number
+bunch gen   { mass = 105.6583755 MeV/c^2;  charge_number = -1;  charge = 1e-6 pC;  energy = 500 MeV
+              sigma_x = 5 um;  emittance_x = 0 um;  sigma_z = 2 um;  zeta_center = 8737 um;  macroparticles = 200 }
+numerics { beam_dz_max = 0.25 mm }
+output { dir = muon; every = 1; maps = false; particles = false }
