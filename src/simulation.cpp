@@ -42,6 +42,12 @@ Simulation::Simulation(const Config& c, const std::string& restartFile, bool use
                                  std::to_string(DECAY_MAX_BUNCHES) + " bunch blocks of the deck");
       rad.decay[b] = 1.0 / cfg.bunches[b].lifetime;
       rad.ndecay = std::max(rad.ndecay, int(b) + 1);
+      if (const int d = cfg.bunches[b].product; d >= 0) {
+        rad.prod1[b] = d + 1;
+        rad.prodR[b] = cfg.bunches[size_t(d)].mass / cfg.bunches[b].mass;
+        rad.prodQm[b] = std::fabs(cfg.bunches[size_t(d)].qm);
+        rad.prodKind[b] = cfg.bunches[size_t(d)].mass > 1.0 ? DECAY_TWO_BODY : DECAY_MICHEL;
+      }
     }
   {
     std::vector<double> nodes(Nz + 1);
@@ -245,11 +251,18 @@ void Simulation::initLasers() {
 // drifted ballistically from the waist back to z = 0.
 // ----------------------------------------------------------------------------
 void Simulation::initBunches(int only) {
+  // decay products: the decay clocks of the new macroparticles (decayArm), whichever way the function is left
+  struct Arm {
+    Simulation& S;
+    size_t first;
+    ~Arm() { for (size_t i = first; i < S.beam.size(); ++i) decayArm(S.rad, S.beam[i]); }
+  } arm{*this, beam.size()};
   std::normal_distribution<double> nd(0.0, 1.0);
   std::uniform_real_distribution<double> ud(0.0, 1.0);
   const double Qe = 1.602176634e-19 / (cfg.units.codeToPC(1.0) * 1e-12);  // one electron [code charge]
   for (size_t b = 0; b < cfg.bunches.size(); ++b) {
     const auto& B = cfg.bunches[b];
+    if (B.parent >= 0) continue;  // muons of a pion bunch: created by the decays
     if (only >= 0 ? int(b) != only : B.z_start > 0) continue;  // bunch.z_start > 0: loaded later (loadBunches)
     // Fawley beamlets: the sampled particles are the centres of beamlets of M macroparticles
     const int M = B.fawley ? B.beamlet : 1;

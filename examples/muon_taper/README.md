@@ -99,7 +99,8 @@ injection energy helps with γ₀² in the slip.
   them.
 - **Witness with charge** (beam loading), a realistic muon emittance, and the capture of a broad muon or pion
   spectrum.
-- **π → µ ν:** `decay = on` only removes the weight of the decayed pions.
+- **π → µ ν:** these runs use `decay_products = off`: `decay = on` only removes the weight of the decayed pions
+  (the code can follow the muons, README of the code, "Muons, pions and other heavy bunch particles").
 - **Modes m ≥ 1** (hosing of the driver, offsets); these runs are axisymmetric.
 - **A proton driver (AWAKE) with pions over 10 m.** Not run. Rough cost from the cell count of these runs
   (0.24 s per step for 2000 × 80 cells on 8 cores): a 30 cm window at λ_p/20 with r_max = 3 mm at 7 × 10¹⁴ cm⁻³

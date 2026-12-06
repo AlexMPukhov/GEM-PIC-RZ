@@ -315,6 +315,11 @@ if(GEMPIC_HAVE_HDF5)
   # exp(-z / (beta gamma c tau)), mass + charge_number
   foreach(b IN LISTS GEMPIC_TEST_BACKENDS)
     add_test(NAME muon_${b} COMMAND sh ${CMAKE_SOURCE_DIR}/tests/muon.sh $<TARGET_FILE:gempic_rz> ${b})
+    # pi -> mu nu with the muon followed: two-body kinematics (flat lab spectrum, largest angle), decay law,
+    # conserved number of macroparticles, backend = serial
+    add_test(NAME pion_decay_${b} COMMAND sh ${CMAKE_SOURCE_DIR}/tests/pion_decay.sh $<TARGET_FILE:gempic_rz>
+             $<TARGET_FILE:compare_columns> ${b})
+    set_tests_properties(pion_decay_${b} PROPERTIES SKIP_RETURN_CODE 77)
   endforeach()
   # beams from files (openPMD, native), selection, resampling, Fawley shot noise
   add_test(NAME beam_import

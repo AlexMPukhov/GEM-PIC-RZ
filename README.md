@@ -233,7 +233,8 @@ deck of the skill for 3 steps with the real executable. Details and the result o
 | `tests/long_wake.sh`, `tests/long_wake.deck` | long linear plasma wake (`numerics.predictor`): k_p amplitude of the on-axis E_z against the linear theory, no growth from step to step; the old prediction (`level`) must grow, per backend |
 | `tests/quad_edges.sh` | element edges inside the sub-steps of the beam push: a FODO of six quadrupoles with the edges off the 5 mm sub-steps and a hard-edge solenoid against the linear optics of `tests/transport_expect.awk` (README "Corrections", item 10) |
 | `tests/proton.sh` | proton bunches (400 GeV): energy in `bunches.txt`, quadrupole and plasma lens with the gradients scaled by Bρ against the linear optics of `tests/transport_expect.awk` (planes swapped by the positive charge) |
-| `tests/muon.sh`, `tests/muon_wake.deck`, `tests/muon_decay.deck`, `tests/muon_orbit.awk` | muons and pions (`bunch.species`, `bunch.mass`, `bunch.decay`): test bunches in a linear plasma wake against the 1D equations of motion of the heavy mass (slip through two plasma periods, energy oscillation), µ⁺ against µ⁻, mass + charge number against the named species, decay against exp(−z/(βγcτ)), deck errors |
+| `tests/muon.sh`, `tests/muon_wake.deck`, `tests/muon_decay.deck`, `tests/muon_orbit.awk` | muons and pions (`bunch.species`, `bunch.particle.mass`, `bunch.decay`): test bunches in a linear plasma wake against the 1D equations of motion of the heavy mass (slip through two plasma periods, energy oscillation), µ⁺ against µ⁻, mass + charge number against the named species, decay against exp(−z/(βγcτ)), deck errors |
+| `tests/pion_decay.sh`, `tests/pion_decay.deck`, `tests/pion_decay.py`, `tests/muon_products.deck`, `tests/muon_products.py` | decays with the charged product followed (`bunch.decay_products`): π → µ ν (two-body kinematics, flat lab spectrum, largest angle, decay law), µ → e ν ν̄ (Michel spectrum in the muon frame, boosted lab spectrum, electrons below `vz_min`), the chain π → µ → e against the Bateman populations, conserved number of macroparticles, engine = serial |
 | `tests/cherenkov.sh` | numerical Cherenkov: ζ-Nyquist field energy of a relativistic bunch in vacuum and in plasma, with and without the beam filter |
 | `tests/azimuthal_copies.sh` | `bunch.azimuthal_copies`: a centred bunch loaded with 4 turned copies keeps the mode m = 1 at round-off (on-axis E_x 1e-14 against 3e-5 for random loading) with the same wake, charge and size; an offset bunch has its centroid at (x0, y0) |
 | `tests/chain.sh`, `tests/chain_fel.deck` | chained runs: openPMD hand-off (moments of the selected beam against python on the stage-1 file), thin chicane on the particle data (shift R56 δ − delay), FEL power growth in the reduced undulator stage; ctest `mpi_chain`: stage 2 on 2 MPI ranks = 1 rank |
@@ -1363,7 +1364,7 @@ sub-step average). Planar undulator, K = 1, γ = 2·10⁵, 100 periods of 1 mm: 
 (10 GeV, 4 × 2.5 mrad × 0.2 m, Λ = 2.1): zero-loss fraction 0.1212 against e^{−Λ} = 0.1217, mean Λm₁ and variance
 Λm₂ (1.015, statistical error ~1 %); no energy gain (Gaussian: 24 % of the particles).
 
-## Muons, pions and other heavy bunch particles (`bunch.species`, `bunch.mass`, `bunch.charge_number`, `bunch.decay`)
+## Muons, pions and other heavy bunch particles (`bunch.species`, `bunch.particle.mass`, `bunch.particle.charge`, `bunch.decay`)
 
 A bunch may consist of particles of any mass and any charge. The charge-to-mass ratio is stored per particle, so
 all beam pushes (serial, engine on CPU and GPU, MPI pipeline, mean-field push), the transport elements and the
@@ -1371,20 +1372,22 @@ output use the mass and charge of the bunch.
 
 ```
 bunch witness { species = muon-;  energy = 500 MeV;  ... }                     # kinetic energy (gamma - 1) M c^2
-bunch pions   { species = pion+;  ... }                                        # decays: weight loss, c tau = 7.8045 m
+bunch pions   { species = pion+;  ... }                                        # decays into mu+ (pions_mu), these into e+ (pions_mu_e)
 bunch stable  { species = pion+;  decay = off;  ... }                          # the same without decay
-bunch kaons   { mass = 493.677 MeV/c^2;  charge_number = -1;  lifetime = 12.38 ns;  ... }
-bunch carbon  { mass = 11.9967 u;  charge_number = 6;  energy = 52.9 GeV;  ... }   # C6+, energy of the whole ion
+bunch smooth  { species = pion+;  decay_products = off;  ... }                 # pions lose weight, no muons
+bunch muons   { species = muon-;  ... }                                        # decays into electrons (bunch muons_e)
+bunch kaons   { particle.mass = 493.677 MeV/c^2;  particle.charge = -1;  lifetime = 12.38 ns;  ... }
+bunch carbon  { particle.mass = 11.9967 u;  particle.charge = 6;  energy = 52.9 GeV;  ... }   # C6+, energy of the whole ion
 ```
 
 - **Species:** `electron`, `positron`, `proton`, `antiproton`, `muon-`, `muon+` (105.6583755 MeV/c²), `pion-`,
-  `pion+` (139.57039 MeV/c²); short forms `mu-`, `mu+`, `pi-`, `pi+`. Any other particle: `mass` (units `m_e`,
-  `m_mu`, `m_pi`, `m_p`, `u`, `MeV/c^2`, `GeV/c^2`, `kg`) with `charge_number`, the charge of one particle in units
-  of e (any value except 0, default 1; e.g. 6 for C⁶⁺, −1 for K⁻). The key is not called `charge` because
+  `pion+` (139.57039 MeV/c²); short forms `mu-`, `mu+`, `pi-`, `pi+`. Any other particle: `particle.mass` (units `m_e`,
+  `m_mu`, `m_pi`, `m_p`, `u`, `MeV/c^2`, `GeV/c^2`, `kg`) with `particle.charge`, the charge of one particle in units
+  of e (any value except 0, default 1; e.g. 6 for C⁶⁺, −1 for K⁻). The keys carry the prefix `particle.` because
   `bunch.charge` is the total charge of the bunch. The charge state of a bunch particle is fixed (no ionization or
   stripping; the ions of the plasma do ionize, see "Mobile ions"). The radiation reaction (∝ M⁻³) is implemented
   for the charge ±e only and is refused for other charge numbers. In the openPMD files `charge` is
-  charge_number × e and `weighting` the number of real particles.
+  particle.charge × e and `weighting` the number of real particles.
 - **Energies** in the deck, in `bunches.txt` and in the summary are kinetic energies of that mass; momenta in the
   particle files and the normalized emittance are in units of M c; the openPMD files carry the mass.
 - **Slow particles:** the beam push advances every particle from the plane z to z + Δ and moves it in ζ by
@@ -1399,25 +1402,80 @@ bunch carbon  { mass = 11.9967 u;  charge_number = 6;  energy = 52.9 GeV;  ... }
 - **Decay** (`decay`, `lifetime`): muons and pions carry their proper lifetimes, 2.1969811 µs (cτ = 658.64 m) and
   26.033 ns (cτ = 7.8045 m), and **decay by default**; `decay = off` switches it off (default on for muons and
   pions: accepted by A. Pukhov on 2026-12-06). Any other species decays when it is given a `lifetime`; `lifetime`
-  also replaces the built-in value. Every macroparticle keeps its orbit and loses weight with its proper
-  time, q → q exp(−Δt/(γτ)), per sub-step of the beam push with the mean of 1/γ before and after it. The charge of the bunch in `bunches.txt` is the surviving charge. There is no random
-  number in it, so the result is the same on every backend and rank count, and the current of the bunch falls
-  smoothly. **The decay products are not followed:** a pion does not turn into a muon (and a neutrino), a muon not
-  into an electron. Following π → μ ν needs the two-body kinematics (the muon takes 0.573–1 of the pion's energy
-  and an angle up to 29.8 MeV/c / p_μ) and a second species created during the run; not done.
+  also replaces the built-in value. There are two schemes:
+  - **Weight loss** (any species with `lifetime`; muons and pions with `decay_products = off`): every
+    macroparticle keeps its orbit and loses weight with its proper time, q → q exp(−Δt/(γτ)), per sub-step of the
+    beam push with the mean of 1/γ before and after it. The charge of the bunch in `bunches.txt` is the surviving
+    charge. No random number, the current of the bunch falls smoothly. The decay products are not followed.
+  - **Decay with the charged product followed** (`decay_products`, on by default for pions and muons): π± → µ± ν
+    and µ± → e± ν ν̄. Both, without breeding macroparticles, and `decay_products = on` as the default (for the whole VLPL family) were
+    accepted by A. Pukhov on 2026-12-06; `decay_products = off` switches back to the weight loss. The in-place
+    scheme below is how the condition "no breeding" is met. Every macroparticle **turns into one
+    macroparticle of the daughter with the same weight** at its own decay time, so the number of macroparticles
+    never grows. The decay time is drawn when the bunch is loaded (proper lifetime −τ ln U, carried by the
+    particle and counted down with its proper time; for a muon born from a pion, at its birth), so the decays
+    follow the exponential law exactly and do not depend on the step, the backend or the number of ranks. The
+    daughter keeps the position and the sign of the charge; the neutrinos are not followed. The daughters form
+    bunches of their own after those of the deck, empty at the start: `<name>_mu` for the muons of a pion bunch,
+    `<name>_e` for the electrons or positrons of a muon bunch, `<name>_mu_e` at the end of the chain π → µ → e.
+    They have their own rows in `bunches.txt` (energy and emittance with their mass), their own openPMD species,
+    and the radiation reaction uses their mass. The conversion happens at the end of the push sub-step in which
+    the time runs out (`numerics.beam_dz_max`). A bunch that decays this way is as noisy as its macroparticles:
+    N decays give a relative noise 1/√N in the daughter charge.
+    - **π → µ ν:** two-body decay, p\* = (m_π² − m_µ²)/(2 m_π) = 29.792 MeV/c in an isotropic direction in the
+      pion frame, boosted with the pion's velocity; the branching ratio (99.988 %) is taken as 1. In the lab the
+      muons of pions of the energy γ m_π c² have a flat spectrum between γ(E\* − βp\*) and γ(E\* + βp\*),
+      E\* = 109.778 MeV (0.573 to 1 of the pion's energy for γ ≫ 1), and angles up to asin(p\*/(m_µ βγ)): the
+      window and r_max must hold them (a 500 MeV pion: 63 mrad, and the slowest muon falls back by 44 mm per
+      metre). `product_lifetime` replaces the lifetime of these muons (tests).
+    - **µ → e ν ν̄:** the electron has the Michel spectrum of unpolarized muons in the muon frame,
+      dN/dx = 2x²(3 − 2x), x = 2p\*/m_µ ≤ 1 (m_e neglected in the spectrum; mean energy (7/20) m_µ = 36.98 MeV,
+      largest 52.83 MeV), isotropic, boosted with the muon's velocity. Polarization (muons from pion decays are
+      polarized, which correlates the electron direction with the muon spin) is not included.
+    - **Model limit, slow and backward electrons:** an electron emitted backward in the frame of a muon of a few
+      γ moves slowly or backward in the lab (p_z = γ(p\* cos θ\* + β E\*) can be negative), and the window that
+      moves with c cannot follow it as a bunch particle. As for every bunch particle, a decay electron with
+      v_z < `numerics.vz_min` (0.8 c) leaves the beam list at the next push and crosses the window once as a
+      streaming particle (its current is deposited while it does), then it is gone; it is no longer in
+      `bunches.txt` or in the bunch output. For isotropic decays the fraction is
+      f = 0.9 (1 − β)/(1 − 0.8 β) of the decays (massless electron, any x): 39 % for γ_µ = 2, 6.5 % for 5.73
+      (500 MeV), 2.2 % for 10, 0.56 % for 20, 0.09 % for 50 (≈ 2.25/γ²). The number of macroparticles that left
+      this way is in the last line of the run ("particles returned from the beam list to streaming"); their
+      charge is the charge of the muons that decayed less the charge of the `_e` bunch. The electrons that stay
+      have angles up to 37° (v_z = 0.8 c): most of them leave through r_max within a few r_max.
+  - Not implemented, for comparison: a smooth version in which the parents lose weight and the shed weight is
+    collected into daughter macroparticles. A decay fills a broad spectrum (π → µ: ± β p\*/E\* = 27 % for γ ≫ 1;
+    µ → e: the whole Michel spectrum) and a cone, so each parent would have to feed several daughters per step
+    (momentum bins × steps): the list grows with the number of steps unless the daughters are merged again (a
+    merge per slice and momentum bin every step, which changes the emittance). The in-place conversion costs one
+    comparison per particle and step.
 
-Checks (ctest `muon_<backend>`, `tests/muon.sh`; part of `tests/mpi.sh`):
+Checks (ctest `muon_<backend>`, `tests/muon.sh`; ctest `pion_decay_<backend>`, `tests/pion_decay.sh` with `tests/pion_decay.py` and `tests/muon_products.py`; parts of
+`tests/mpi.sh`):
 
 | check | reference | result |
 |---|---|---|
 | µ⁻, µ⁺, π⁻ test bunches of 500 MeV in a linear plasma wake (7 × 10¹⁴ cm⁻³, weak 10 GeV driver, 17 cm): ⟨ζ⟩ and energy at every step | the 1D equations of motion of the mass M in the on-axis E_z(ζ) of the run (`tests/muon_orbit.awk`, RK4), i.e. the orbits of the 1D wake Hamiltonian H = γ − u_z − (q/M) ∫E_z dζ | µ: slip 2652 µm (13 c/ω_p, two plasma periods) within 0.05 µm, energy oscillation of 1.03 MeV within 0.010 MeV; π⁻: slip 4194 µm within 0.03 µm, 0.66 MeV within 0.008 MeV. The same reference with the electron or the proton mass misses by 5.3 and 480 MeV |
 | slip of the muon over 17 cm | (1/β − 1) z of the initial energy: 2647.4 µm | 2652.2 µm (the muon is slower on average: 0.18 %) |
 | µ⁺ against µ⁻ at the same phase | opposite energy change | ratio −1.003 |
-| `mass = 105.6583755 MeV/c^2; charge_number = -1` | `species = mu-` | energies agree to 0.0002 MeV (different random sample) |
-| arbitrary charge-to-mass ratio: C⁶⁺ (`mass = 11.9967085 u; charge_number = 6`, 52.88 GeV) and antiprotons (4.44 GeV) at the γ of the muon in the same wake | the same 1D equations with the force Z e E_z | C⁶⁺: ⟨ζ⟩ within 0.001 µm (slip 2647 µm), energy within 0.031 MeV of a swing of 6.20 MeV (the reference with the charge +e misses by 5.2 MeV); energy change C⁶⁺/µ⁺ at the same phase 5.993 (6); antiprotons 0.005 µm, 0.010 MeV of 0.97 MeV |
-| openPMD file of α particles (`mass = 4.001506 u; charge_number = 2`, 100 pC) | charge 2 e, mass, Σ weighting × 2 e = 100 pC | 2 e, 4.001506 u, 100 pC |
+| `particle.mass = 105.6583755 MeV/c^2; particle.charge = -1` | `species = mu-` | energies agree to 0.0002 MeV (different random sample) |
+| arbitrary charge-to-mass ratio: C⁶⁺ (`particle.mass = 11.9967085 u; particle.charge = 6`, 52.88 GeV) and antiprotons (4.44 GeV) at the γ of the muon in the same wake | the same 1D equations with the force Z e E_z | C⁶⁺: ⟨ζ⟩ within 0.001 µm (slip 2647 µm), energy within 0.031 MeV of a swing of 6.20 MeV (the reference with the charge +e misses by 5.2 MeV); energy change C⁶⁺/µ⁺ at the same phase 5.993 (6); antiprotons 0.005 µm, 0.010 MeV of 0.97 MeV |
+| openPMD file of α particles (`particle.mass = 4.001506 u; particle.charge = 2`, 100 pC) | charge 2 e, mass, Σ weighting × 2 e = 100 pC | 2 e, 4.001506 u, 100 pC |
 | switches: `decay = off` for µ⁻, `decay = on` for a pion bunch; `lifetime` for a species given by its mass | 100 pC; the exponential law | 100.0000 pC; 99.1659 pC; 99.9731 pC |
 | decay over 1 m, 100 pC: µ⁻ 500 MeV; π⁻ 2 GeV; π⁺ 2 GeV with `lifetime = 2 ns` | 100 pC × exp(−z/(βγcτ)): 99.9731, 99.1659, 89.6704 pC | 99.9731, 99.1659, 89.6704 pC (all printed digits) |
+| π → µ ν (`tests/pion_decay.deck`: 20000 π⁻ of 500 MeV with `lifetime = 40 ps`, 20000 π⁻ of 2 GeV with 10 ps, 20000 π⁺ of 500 MeV with the pion lifetime; vacuum, 5 cm) | macroparticles conserved; N exp(−z/(βγcτ)) at 51 planes | pions + muons = 20000 at every step; at 5 cm 7936 / 6729 / 19970 pions (expected 7872.4 / 6722.4 / 19971.4; largest deviation over all planes 1.9 / 1.1 / 0.7 σ of the binomial law) |
+| every muon in the pion frame | E\* = 109.7782 MeV, p\* = 29.7921 MeV/c | γ(E − βp_z) = E\* within 5 × 10⁻¹², \|p\*\| within 6 × 10⁻¹¹ |
+| muon spectrum in the lab (kinetic energy) | flat on [264.16, 530.62] MeV (500 MeV pions), [1121.48, 2032.94] MeV (2 GeV); mean 397.39 / 1577.21 MeV; rms 76.92 / 263.12 MeV | edges [264.16, 530.62], [1121.49, 2032.92]; mean 396.89 / 1576.43 MeV (−0.7 / −0.3 σ); rms 76.63 / 262.41 MeV; Kolmogorov–Smirnov D√n = 0.91 / 0.74 (1 % level 1.63; n = 12064 / 13271) |
+| largest muon angle | asin(p\*/(m_µ βγ)) = 63.094 / 18.434 mrad | 63.094 / 18.434 mrad; ⟨p_T⟩ = 23.44 MeV/c (π p\*/4 = 23.40) |
+| weights | a pion and the muon it turns into have the same weight | identical (spread 0) |
+| µ → e ν ν̄ (`tests/muon_products.deck`: 40000 µ⁻ of 500 MeV and 40000 µ⁺ of γ = 2 with `lifetime = 4 ps`; vacuum, 5 mm): muons left | N exp(−z/(βγcτ)): 19109.1 / 3602.4 at 5 mm | 19128 / 3533 (largest deviation over 50 planes 1.8 / 2.4 σ) |
+| electrons with v_z ≥ 0.8 c (the others leave the beam list) | decays × (1 − f), f = 0.9(1 − β)/(1 − 0.8β) = 0.0650 / 0.3925: 19515.0 / 22152.6 | 19530 of 20872 decays (+0.4 σ) / 22116 of 36467 (−0.4 σ) |
+| electrons boosted back to the muon frame (sample not touched by the cut, n = 19312 / 21786) | Michel distribution F(x) = x³(2 − x); mean energy (7/20) m_µ = 36.980 MeV; isotropic | x ≤ 0.99999; Kolmogorov–Smirnov D√n = 0.84 / 0.71 (1 % level 1.63); mean 36.894 / 37.046 MeV (−1.1 / +0.9 σ); cos θ\*: D√n = 1.12 / 0.78 |
+| lab spectrum of the electrons of the monoenergetic muons | boosted Michel distribution (quadrature over the angle); mean 227.64 / 99.74 MeV; end point γ(1 + β) m_µ/2 = 601.01 / 197.16 MeV | D√n = 1.08 / 1.10; mean 225.84 / 100.04 MeV; largest 596.85 / 196.57 MeV |
+| chain π → µ → e (40000 π⁻ of 2 GeV, `lifetime = 1 ps`, `product_lifetime = 2 ps`; 5 mm) | Bateman populations averaged over the flat muon spectrum: 13444.8 pions, 19593.4 muons, 6892.9 electrons with v_z ≥ 0.8 c | 13399, 19749, 6761 (largest deviations 2.3, 2.0, 1.8 σ) |
+| macroparticles of that run | beam list at the end + returned to streaming = loaded | 104298 + 15702 = 120000 |
+| engine and MPI with decay products | serial run | OpenMP engine identical (`bunches.txt`, 510 and 408 rows); MPI: see below |
+| `decay_products = off` | weight loss, 1 pC × exp(−z/(βγcτ)) = 0.393619 pC, 20000 pions, no muon bunch | 0.3936 pC, 20000 |
 | MPI | serial run | 1 rank pipelined identical; 3 and 4 ranks, a 3 → 2 rank restart and the device emulation agree to 1e-6 (wake orbits; decay with the mean-field push) |
 
 The test also runs on a GPU (`sh tests/muon.sh build-gpu/gempic_rz cuda`: passed on an RTX 5090 with the same numbers).

@@ -720,9 +720,9 @@ struct Simulation::Hdf5Sink : Simulation::Sink {
       col("y", [](const Particle& p) { return p.y; }, si.L, um, "position y");
       col("z", [](const Particle& p) { return p.z; }, si.L, um, "lab position z (= s)");
       col("zeta", [](const Particle& p) { return p.zeta; }, si.L, um, "zeta = z - c t");
-      col("ux", [](const Particle& p) { return p.ux; }, 1.0, "m_e c", "momentum gamma v_x / c");
-      col("uy", [](const Particle& p) { return p.uy; }, 1.0, "m_e c", "momentum gamma v_y / c");
-      col("uz", [](const Particle& p) { return p.uz; }, 1.0, "m_e c", "momentum gamma v_z / c");
+      col("ux", [](const Particle& p) { return p.ux; }, 1.0, "M c", "momentum gamma v_x / c (M: mass of the particle's species, bunch_masses)");
+      col("uy", [](const Particle& p) { return p.uy; }, 1.0, "M c", "momentum gamma v_y / c (M: mass of the particle's species, bunch_masses)");
+      col("uz", [](const Particle& p) { return p.uz; }, 1.0, "M c", "momentum gamma v_z / c (M: mass of the particle's species, bunch_masses)");
       col("charge", [](const Particle& p) { return p.q; }, si.Q0, "e n_c / k0^3", "macroparticle charge (signed)");
       std::vector<int> sp(np);
       for (size_t k = 0; k < np; ++k) sp[k] = beam[k].sp;
@@ -742,6 +742,14 @@ struct Simulation::Hdf5Sink : Simulation::Sink {
       std::string names;
       for (size_t b = 0; b < S.cfg.bunches.size(); ++b) names += (b ? "," : "") + S.cfg.bunches[b].name;
       Writer::attr(bg, "bunch_names", names);
+      {  // mass [m_e] and charge [e] of one particle of every bunch (index = species)
+        std::vector<double> ms, qs;
+        for (const auto& B : S.cfg.bunches) { ms.push_back(B.mass); qs.push_back(B.charge_number); }
+        if (!ms.empty()) {
+          Writer::attr(bg, "bunch_masses", ms);
+          Writer::attr(bg, "bunch_charges", qs);
+        }
+      }
       std::string ions;
       for (size_t s = 0; s < S.cfg.ions.size(); ++s) ions += (s ? "," : "") + S.cfg.ions[s].name;
       Writer::attr(bg, "ion_names", ions);
