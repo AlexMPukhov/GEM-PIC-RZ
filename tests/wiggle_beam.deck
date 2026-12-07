@@ -1,0 +1,34 @@
+# Intense beam with large betatron angles in a plasma lens (ion-channel-laser like: gamma 2200, 24 kA,
+# matched flat Gaussian, K_rms ~ 100). The beam's self-field turns with the betatron motion; pushed in the
+# fields of s^0 only (numerics.beam_field = level) the beam heats up, with beam_field = mean (default with a
+# plasma lens) it keeps its emittance and energy spread. tests/wiggle_beam.sh
+grid {
+  lambda0       = 165 nm
+  m_max         = 2
+  radial_grid   = table
+  r_points      = 0, 4, 8, 40 um
+  dr_points     = 0.05, 0.05, 0.4, 0.4 um
+  r_max         = 40 um
+  r_absorber    = 30 um
+  dzeta         = 20 nm
+  window_length = 12 um
+  dz            = 5 um
+  z_end         = 1.2 mm
+}
+plasma_lens { z_start = 0 mm; length = 10 mm; gradient = 1.509e9 T/m }
+bunch {
+  name           = b
+  gamma          = 2200
+  energy_spread  = 0.3 %
+  charge         = 0.64 nC
+  distribution_z = flattop
+  length         = 8 um
+  zeta_center    = 6 um
+  sigma_x        = 1.6 um
+  sigma_y        = 0.1 um
+  emittance_x    = 113 um
+  emittance_y    = 0.44 um
+  macroparticles = 50000
+}
+output { dir = wiggle; every = 0; maps = false }
+numerics { iterations = 1; beam_dz_max = 2 um }

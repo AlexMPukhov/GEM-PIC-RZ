@@ -61,6 +61,7 @@ The message has the file, the line and the reason. Typical ones:
 | results change with `numerics.seed` behind the bubble | chaotic sheath crossing | not an error; compare ahead of the bubble closure or average |
 | FEL: no gain or a wrong gain length | `grid.dzeta` > λ_r/12; `grid.dz` > λ_u/16; beam filter on; `numerics.theta` > 0.5; bunch shorter than a few cooperation lengths; window shorter than the slippage; `grid.lambda0` far from λ_r | see "undulator / FEL" in physics_rules.md |
 | FEL: beam blows up in a planar undulator | beam pushed in the fields of one level | leave `numerics.beam_field` at its default (`mean` with undulators) |
+| intense beam heats up in an ion column / plasma wake (large betatron angles) | beam pushed in the fields of one level | `numerics.beam_field = mean` (default with a `plasma_lens`; set it by hand for betatron motion in a plasma wake) |
 | numerical Cherenkov noise around a bunch at the grid scale | beam current at the ζ-Nyquist wavenumber | `numerics.beam_filter = 1` (default; 0 only for FEL in vacuum) |
 | radiation of an FEL or a flying focus distorted near the outer boundary | absorber acting on the wanted field | flying focus and `laser.inject = boundary`: `grid.absorber_strength = 1` and no foreign plasma in the layer |
 

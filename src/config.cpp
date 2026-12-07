@@ -2119,10 +2119,16 @@ Config Config::fromDeck(const Deck& deck, std::vector<std::string>* warnings) {
     }
   }
 
-  // beam push in the mean field of s^0 and s^1: default with undulators (the beam's self-field turns with
-  // the wiggle; pushed in the fields of s^0 only, the beam blows up for dz > lambda_u/32)
+  // beam push in the mean field of s^0 and s^1: default with undulators and plasma lenses (the beam's self-field
+  // turns with the wiggle / the betatron motion; pushed in the fields of s^0 only, the beam blows up: undulator
+  // for dz > lambda_u/32; ion-channel laser in a plasma lens, K = 101, gamma 2200, 24 kA: dE/E 0.3 -> 0.6 % and
+  // sigma_y x 1.5 in 1.2 mm, faster at smaller dz; with mean 0.37 % at every dz, ctest wiggle_beam)
   c.numerics.beam_field_auto = c.numerics.beam_field < 0;
-  if (c.numerics.beam_field < 0) c.numerics.beam_field = c.undulators.empty() ? BEAM_FIELD_LEVEL : BEAM_FIELD_MEAN;
+  if (c.numerics.beam_field < 0) {
+    bool lens = false;
+    for (const auto& m : c.magnets) lens = lens || m.kind == MagnetConfig::Kind::PlasmaLens;
+    c.numerics.beam_field = (c.undulators.empty() && !lens) ? BEAM_FIELD_LEVEL : BEAM_FIELD_MEAN;
+  }
   if (c.numerics.beam_field == BEAM_FIELD_LEVEL) warn.insert(warn.end(), planarStepWarnings.begin(), planarStepWarnings.end());
   if (c.lasers.empty() && c.bunches.empty() && !c.flying_focus.present)
     warn.push_back("the deck defines neither a laser nor a bunch");

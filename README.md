@@ -238,6 +238,7 @@ deck of the skill for 3 steps with the real executable. Details and the result o
 | `tests/cherenkov.sh` | numerical Cherenkov: ζ-Nyquist field energy of a relativistic bunch in vacuum and in plasma, with and without the beam filter |
 | `tests/azimuthal_copies.sh` | `bunch.azimuthal_copies`: a centred bunch loaded with 4 turned copies keeps the mode m = 1 at round-off (on-axis E_x 1e-14 against 3e-5 for random loading) with the same wake, charge and size; an offset bunch has its centroid at (x0, y0) |
 | `tests/chain.sh`, `tests/chain_fel.deck` | chained runs: openPMD hand-off (moments of the selected beam against python on the stage-1 file), thin chicane on the particle data (shift R56 δ − delay), FEL power growth in the reduced undulator stage; ctest `mpi_chain`: stage 2 on 2 MPI ranks = 1 rank |
+| `tests/wiggle_beam.sh`, `tests/wiggle_beam.deck` | intense beam with large betatron angles in a plasma lens (γ 2200, K ≈ 100, 24 kA, matched): `beam_field = auto` selects `mean`; ε_ny and σ_y grow < 4 % / 3 % in 1.2 mm (matched-beam optics keeps them; `level` gives +11 %) |
 | `tests/bunch_zstart.sh` | `bunch.z_start`: a bunch loaded later in the run (with its self-field) equals the same bunch loaded at z = 0, to rounding |
 | `tests/thin_ring.sh`, `tests/thin_ring.py`, `tests/thin_ring.deck` | thin, intense, low-γ ring (`beam_consistent`, `theta_stiff`): static and prescribed-expansion rings at γ = 10⁶ against the exact field relations; a 10 kA, γ = 50 ring at rest and on matched orbits in a plasma lens against a long-beam shell model, per backend |
 | `tests/solver_source.cpp` | field solver driven by a prescribed source (no particles): smooth m = 2 currents at 2k (j_z; transverse current of an offset beam at K = −k_u) against a 4× finer radial grid; the deposition weights of `Simulation::deposit` against the exact azimuthal projection (differences only in the first cells near the axis, second order in dr); no spurious radial structure at 1.0 < \|k_r\| < 1.6 µm⁻¹. Also a tool: `solver_source <dr_um> <z\|a\|b> <K/k_u> <steps> <out.txt>` writes one profile |
@@ -358,7 +359,7 @@ a pipeline: rank q computes step k while rank q+1 already computes step k+1.
 
 - **Halo copies:** the receiving rank pushes these copies of the rear rank's beam particles itself, a small redundant computation, so that its prediction of the beam current below its block is complete.
 - **Beam ownership:** a beam particle belongs to the rank of the upper half-cell of its deposition.
-- **Mean-field beam push** (`numerics.beam_field = mean`, the default with undulators): the second push of the beam
+- **Mean-field beam push** (`numerics.beam_field = mean`, the default with undulators and plasma lenses): the second push of the beam
   in (F⁰ + F¹)/2 needs F¹ below the block, which the rank behind computes later. Each rank therefore does the second
   push of step k at the start of step k+1, after the exchanges above have brought F¹ below its block (rear → front)
   and the second-push results of the rank in front (front → rear, with the next end-of-step message). It runs from

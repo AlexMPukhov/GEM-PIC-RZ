@@ -353,6 +353,9 @@ if(GEMPIC_HAVE_HDF5)
   # bunch.distribution_r = function, ux_function, uy_function: a helical ring on its matched orbits
   add_test(NAME bunch_functions
     COMMAND sh ${CMAKE_SOURCE_DIR}/tests/bunch_functions.sh $<TARGET_FILE:gempic_rz> ${GEMPIC_PAR_BACKEND})
+  # intense beam with large betatron angles in a plasma lens: beam_field = auto -> mean keeps the emittance
+  add_test(NAME wiggle_beam
+    COMMAND sh ${CMAKE_SOURCE_DIR}/tests/wiggle_beam.sh $<TARGET_FILE:gempic_rz> ${GEMPIC_PAR_BACKEND})
   # bunch.z_start: a bunch loaded later in the run equals the same bunch loaded at z = 0, per backend
   foreach(b IN LISTS GEMPIC_TEST_BACKENDS)
     add_test(NAME bunch_zstart_${b} COMMAND sh ${CMAKE_SOURCE_DIR}/tests/bunch_zstart.sh $<TARGET_FILE:gempic_rz> ${b})
