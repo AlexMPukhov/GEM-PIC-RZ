@@ -42,7 +42,16 @@ struct RadParams {
   // decay of the bunch particles (bunch.decay): 1 / (proper lifetime) per bunch index [omega0], 0 = stable
   int ndecay = 0;          // bunches in the table (0: nothing decays)
   double decay[DECAY_MAX_BUNCHES] = {};
+  // decay products (bunch.decay_products): 1 + bunch index of the daughter (0: none, the weight decays),
+  // m_daughter / m_parent, |q / m| of the daughter [e / m_e]
+  int prod1[DECAY_MAX_BUNCHES] = {};
+  double prodR[DECAY_MAX_BUNCHES] = {};
+  double prodQm[DECAY_MAX_BUNCHES] = {};
+  int prodKind[DECAY_MAX_BUNCHES] = {};  // DECAY_TWO_BODY (pi -> mu nu), DECAY_MICHEL (mu -> e nu nu)
 };
+enum { DECAY_TWO_BODY = 1, DECAY_MICHEL = 2 };
+
+GEM_HD inline double decayUniform(uint64_t key, uint64_t d) { return uniform01(key + d * 0x9E3779B97F4A7C15ULL); }
 
 // decay of an unstable bunch particle over one sub-step dt (lab time): the macroparticle keeps its orbit and loses
 // weight, q -> q exp(-dtau / tau) with the proper time dtau = dt (1/gamma0 + 1/gamma1) / 2 (g0: gamma before the
@@ -53,7 +62,66 @@ GEM_HD inline void decayStep(const RadParams& R, Particle& p, double g0, double 
   const double rate = R.decay[p.sp];
   if (rate == 0.0) return;
   const double g1 = sqrt(1.0 + p.ux * p.ux + p.uy * p.uy + p.uz * p.uz);
-  p.q *= exp(-rate * fabs(dt) * 0.5 * (1.0 / g0 + 1.0 / g1));
+  const double dtau = fabs(dt) * 0.5 * (1.0 / g0 + 1.0 / g1);
+  const int d1 = R.prod1[p.sp];
+  if (d1 == 0) {
+    p.q *= exp(-rate * dtau);
+    return;
+  }
+  // decay with the charged product followed. The macroparticle carries its remaining proper lifetime in p.w (drawn
+  // from the exponential law when the bunch is loaded, decayArm, or when it was created by a decay) and a random
+  // tag in p.Zi. When the time is over, the macroparticle becomes the daughter, with the momentum p* and the energy
+  // E* (units of the parent mass, r = m_daughter / m_parent) in an isotropic direction in the rest frame of the
+  // parent, boosted with the parent's u: p = p* + u ((u . p*) / (gamma + 1) + E*).
+  //   pi -> mu nu:    p* = (1 - r^2) / 2, E* = (1 + r^2) / 2
+  //   mu -> e nu nu:  p* = x / 2 with x from the Michel spectrum dN/dx = 2 x^2 (3 - 2 x), 0 <= x <= 1
+  //                   (unpolarized muons, m_e neglected in the spectrum), E* = sqrt(p*^2 + r^2)
+  // Weight, position and the sign of the charge are kept; the neutrinos are not followed. No random number depends
+  // on the fields or the step, so the result is the same on every backend and rank count.
+  p.w -= dtau;
+  if (p.w > 0.0) return;
+  const int sp0 = p.sp;
+  const double r = R.prodR[sp0];
+  const uint64_t key =
+      mix64(R.seed ^ 0xDECA7D0C5ULL ^ mix64(uint64_t(uint32_t(p.Zi)) * 0x9E3779B97F4A7C15ULL + uint64_t(sp0)));
+  double ps, es;
+  if (R.prodKind[sp0] == DECAY_MICHEL) {
+    // x from the cumulative distribution x^3 (2 - x) = U (monotonic on [0, 1]): bisection
+    const double U = decayUniform(key, 3);
+    double a = 0.0, b = 1.0;
+    for (int it = 0; it < 54; ++it) {
+      const double x = 0.5 * (a + b);
+      if (x * x * x * (2.0 - x) < U) a = x; else b = x;
+    }
+    ps = 0.25 * (a + b);
+    es = sqrt(ps * ps + r * r);
+  } else {
+    ps = 0.5 * (1.0 - r * r);
+    es = 0.5 * (1.0 + r * r);
+  }
+  const double c = 2.0 * decayUniform(key, 0) - 1.0, s = sqrt(fmax(0.0, 1.0 - c * c));
+  const double phi = 6.283185307179586 * decayUniform(key, 1);
+  const double nx = ps * s * cos(phi), ny = ps * s * sin(phi), nz = ps * c;
+  const double k = (p.ux * nx + p.uy * ny + p.uz * nz) / (g1 + 1.0) + es;
+  p.ux = (nx + p.ux * k) / r; p.uy = (ny + p.uy * k) / r; p.uz = (nz + p.uz * k) / r;
+  p.qm = (p.qm < 0.0 ? -1.0 : 1.0) * R.prodQm[sp0];
+  p.sp = d1 - 1;
+  p.w = 0.0;
+  p.Zi = 0;
+  if (p.sp < R.ndecay && R.prod1[p.sp] != 0) {  // the daughter decays with a product too: its own clock
+    p.w = -log(fmax(decayUniform(key, 2), 1e-300)) / R.decay[p.sp];
+    p.Zi = int(mix64(key + 0x51ED270B1ULL) >> 33);
+  }
+}
+
+// start of the decay clock of a macroparticle of a bunch with decay products: remaining proper lifetime
+// p.w = -tau ln(U) and the tag p.Zi of the decay angles, from the seed, the bunch and the number k of the
+// macroparticle in the loading order of its bunch (no floating-point value enters: the same on every build)
+inline void decayArm(const RadParams& R, Particle& p, uint64_t k) {
+  if (p.sp < 0 || p.sp >= R.ndecay || R.prod1[p.sp] == 0) return;
+  const uint64_t key = mix64(R.seed ^ 0xA53C10C7ULL ^ mix64((uint64_t(p.sp) << 48) ^ k));
+  p.w = -log(fmax(decayUniform(key, 0), 1e-300)) / R.decay[p.sp];
+  p.Zi = int(mix64(key + 0x51ED270B1ULL) >> 33);
 }
 
 constexpr double RAD_ALPHA = 7.2973525693e-3;

@@ -178,14 +178,25 @@ Read this first. README.md is the user documentation; docs/ holds the details.
   - Open physics issue: density down-ramp injection vs FBPIC (attributed to the GT2 choice; GT1 future work).
   - **Muons, pions, heavy bunch particles** (branch `muon-species`, 2026-12-06; README "Muons, pions and other heavy
     bunch particles", ctest muon_*, a part of tests/mpi.sh, examples/muon_taper/): `bunch.species` muon-/muon+/pion-/
-    pion+/antiproton (PDG masses in units.hpp), `bunch.mass` + `bunch.charge_number` (charge of one particle in e,
+    pion+/antiproton (PDG masses in units.hpp), `bunch.particle.mass` + `bunch.particle.charge` (charge of one particle in e,
     any value; `bunch.charge` is the total charge) for anything else: Alexander, 2026-12-06: arbitrary
     charge-to-mass ratio in ALL codes, known lifetimes for the known particles; common key names species, mass,
-    charge (here charge_number), lifetime, decay. Radiation reaction only for |Z| = 1 (refused otherwise).
+    charge (here particle.charge), lifetime, decay. Radiation reaction only for |Z| = 1 (refused otherwise).
     `bunch.decay` on by default for muons and pions (accepted by Alexander on 2026-12-06; decay = off switches it
     off) and for any species with `lifetime`: weight loss q -> q exp(-dt/(gamma tau)) in the four copies of the beam push
-    (decayStep in radiation.hpp, rates in RadParams; no random numbers, serial = MPI). Simple version on purpose: the
-    decay products are not followed (pi -> mu nu with two-body kinematics was proposed to Alexander, not decided).
+    (decayStep in radiation.hpp, rates in RadParams; no random numbers, serial = MPI). Pions: `bunch.decay_products`
+    (on by default; Alexander 2026-12-06: "add the correct pions decay with products ... we don't breed too many
+    macroparticles"): pi -> mu nu by in-place conversion, one pion macroparticle becomes one muon macroparticle of
+    the same weight; the remaining proper lifetime is drawn at loading (decayArm: Particle::w, angle tag in
+    Particle::Zi, both free for beam particles and in the checkpoint) and counted down in decayStep, so nothing
+    depends on step, backend or ranks; the muons are an extra BunchConfig `<name>_mu` appended in Config::fromDeck
+    (parent / product indices; skipped in initBunches). Muons the same way (Alexander 2026-12-06: "yes, add the muon product too"):
+    mu -> e nu nu, Michel spectrum, isotropic (unpolarized), daughter bunch `<name>_e` / `<name>_mu_e`
+    (RadParams::prodKind); a muon born from a pion gets its clock at birth. Decay electrons below numerics.vz_min
+    take the existing path of slow beam particles (status 3: one crossing of the window as a streaming particle,
+    counted in n_restreamed), fraction 0.9 (1 - beta) / (1 - 0.8 beta). Default decay_products = on for the whole VLPL
+    family: accepted by Alexander on 2026-12-06 (his words); the in-place scheme is how "no breeding" is met. ctest pion_decay_*
+    (tests/pion_decay.py, tests/muon_products.py), parts of tests/mpi.sh.
     Motivation: plasma acceleration of muons / pions (CERN mini-workshop March 2027, AWAKE). Alexander, 2026-12-06:
     the beam-driven tapered case is continued in QUARZ (no laser there), not here. The example holds a
     500 MeV muon in one wake bucket behind a 1 GeV, 5 nC electron driver by a falling density n(z) ~ 1/xi(z)^2

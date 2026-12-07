@@ -28,20 +28,20 @@ bunch driver {
   macroparticles = 50000
 }
 # test bunches (1e-6 pC, cold, on the axis), kinetic energy 500 MeV
-bunch mu_a  { species = muon-;  charge = 1e-6 pC;  energy = 500 MeV;  sigma_x = 5 um;  emittance_x = 0 um
+bunch mu_a  { species = muon-;  decay_products = off;  charge = 1e-6 pC;  energy = 500 MeV;  sigma_x = 5 um;  emittance_x = 0 um
               sigma_z = 2 um;  zeta_center = 9038 um;  macroparticles = 200 }
-bunch mu_b  { species = mu-;    charge = 1e-6 pC;  energy = 500 MeV;  sigma_x = 5 um;  emittance_x = 0 um
+bunch mu_b  { species = mu-;  decay_products = off;  charge = 1e-6 pC;  energy = 500 MeV;  sigma_x = 5 um;  emittance_x = 0 um
               sigma_z = 2 um;  zeta_center = 8737 um;  macroparticles = 200 }
-bunch mu_p  { species = muon+;  charge = 1e-6 pC;  energy = 500 MeV;  sigma_x = 5 um;  emittance_x = 0 um
+bunch mu_p  { species = muon+;  decay_products = off;  charge = 1e-6 pC;  energy = 500 MeV;  sigma_x = 5 um;  emittance_x = 0 um
               sigma_z = 2 um;  zeta_center = 9038 um;  macroparticles = 200 }
-bunch pi_a  { species = pion-;  charge = 1e-6 pC;  energy = 500 MeV;  sigma_x = 5 um;  emittance_x = 0 um
+bunch pi_a  { species = pion-;  decay_products = off;  charge = 1e-6 pC;  energy = 500 MeV;  sigma_x = 5 um;  emittance_x = 0 um
               sigma_z = 2 um;  zeta_center = 8436 um;  macroparticles = 200 }
-# the muon again, given by its mass and charge number
-bunch gen   { mass = 105.6583755 MeV/c^2;  charge_number = -1;  charge = 1e-6 pC;  energy = 500 MeV
+# the muon again, given by its particle.mass and particle.charge
+bunch gen   { particle.mass = 105.6583755 MeV/c^2;  particle.charge = -1;  charge = 1e-6 pC;  energy = 500 MeV
               sigma_x = 5 um;  emittance_x = 0 um;  sigma_z = 2 um;  zeta_center = 8737 um;  macroparticles = 200 }
 # arbitrary charge-to-mass ratio: fully stripped carbon, C6+ (12 u minus 6 electrons), with the gamma of the muon
 # (kinetic energy 52.8821 GeV); the force is 6 e E_z, so the energy swings six times as much as that of the muon
-bunch c6    { mass = 11.9967085 u;  charge_number = 6;  charge = 1e-6 pC;  energy = 52.8821 GeV
+bunch c6    { particle.mass = 11.9967085 u;  particle.charge = 6;  charge = 1e-6 pC;  energy = 52.8821 GeV
               sigma_x = 5 um;  emittance_x = 0 um;  sigma_z = 2 um;  zeta_center = 9038 um;  macroparticles = 200 }
 # antiprotons of the same gamma
 bunch pbar  { species = antiproton;  charge = 1e-6 pC;  energy = 4.44012 GeV

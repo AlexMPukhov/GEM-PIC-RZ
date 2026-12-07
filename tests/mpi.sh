@@ -242,6 +242,35 @@ if [ -n "$DEV" ]; then
     output.dir=ddv > ddv.log
   "$CMP" dser/bunches.txt ddv/bunches.txt 1e-6 1e-9
 fi
+# pi -> mu nu with the muon followed (decay times and angles carried by the particles): level and mean-field push,
+# restart, device
+PD="numerics.backend=serial output.particles=false"
+"$EXE" "$SRC/tests/pion_decay.deck" $PD output.dir=pser > pser.log
+GEMPIC_PIPELINE=1 "$EXE" "$SRC/tests/pion_decay.deck" $PD output.dir=pp1 > pp1.log
+"$CMP" pser/bunches.txt pp1/bunches.txt 0 0
+run 3 "$SRC/tests/pion_decay.deck" $PD output.dir=pmp > pmp.log
+"$CMP" pser/bunches.txt pmp/bunches.txt 1e-9 1e-12
+"$EXE" "$SRC/tests/pion_decay.deck" $PD numerics.beam_field=mean output.dir=pmser > pmser.log
+run 4 "$SRC/tests/pion_decay.deck" $PD numerics.beam_field=mean output.dir=pmmp > pmmp.log
+"$CMP" pmser/bunches.txt pmmp/bunches.txt 1e-9 1e-12
+run 3 "$SRC/tests/pion_decay.deck" $PD output.dir=pck grid.z_end=2.5cm output.checkpoint_every=25 > pck1.log
+run 2 "$SRC/tests/pion_decay.deck" $PD output.dir=pck output.checkpoint_every=25 --restart latest > pck2.log
+"$CMP" pser/bunches.txt pck/bunches.txt 1e-9 1e-12
+if [ -n "$DEV" ]; then
+  GEMPIC_PIPELINE_ENGINE=1 OMP_NUM_THREADS=2 runx 3 "$DEV" "$SRC/tests/pion_decay.deck" $DB output.particles=false \
+    output.dir=pdv > pdv.log
+  "$CMP" pser/bunches.txt pdv/bunches.txt 1e-9 1e-12
+fi
+# mu -> e nu nu and the chain pi -> mu -> e; electrons slower than vz_min return to the streaming particles
+"$EXE" "$SRC/tests/muon_products.deck" $PD output.dir=eser > eser.log
+run 3 "$SRC/tests/muon_products.deck" $PD output.dir=emp > emp.log
+"$CMP" eser/bunches.txt emp/bunches.txt 1e-9 1e-12
+[ "$(grep -o 'to streaming: [0-9]*' eser.log)" = "$(grep -o 'to streaming: [0-9]*' emp.log)" ]
+run 4 "$SRC/tests/muon_products.deck" $PD numerics.beam_field=mean output.dir=emm > emm.log
+"$EXE" "$SRC/tests/muon_products.deck" $PD numerics.beam_field=mean output.dir=ems > ems.log
+"$CMP" ems/bunches.txt emm/bunches.txt 1e-9 1e-12
+echo "  muon decay into electrons, chain pi -> mu -> e: 3 ranks, mean-field push on 4 ranks = serial"
+echo "  pion decay into muons: 1 rank pipelined, 3 ranks, mean-field push on 4 ranks, 3 -> 2 rank restart = serial$([ -n "$DEV" ] && echo ", also on the device")"
 echo "  muons and pions (wake orbits, decay with the mean-field push): 1 rank pipelined, 3 and 4 ranks, 3 -> 2 rank restart = serial$([ -n "$DEV" ] && echo ", also on the device")"
 rc=0
 run 3 "$DECK" $C output.dir=w output.walltime_hours=1e-5 > w1.log || rc=$?

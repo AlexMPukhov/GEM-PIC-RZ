@@ -1,0 +1,21 @@
+# Muon decay with products, mu -> e nu nu, and the chain pi -> mu -> e (tests/pion_decay.sh,
+# tests/muon_products.py): monoenergetic test bunches in vacuum over 5 mm, with short lifetimes.
+#   mu     mu-  500 MeV (gamma 5.732), lifetime = 4 ps: decay length beta gamma c tau = 6.768 mm
+#   slow   mu+  gamma = 2,             lifetime = 4 ps: decay length 2.077 mm
+#   chain  pi-  2 GeV (gamma 15.33),   lifetime = 1 ps (4.586 mm); its muons: product_lifetime = 2 ps (6.9 ... 12.1 mm)
+# Electrons that come out with v_z < numerics.vz_min = 0.8 c (backward in the muon frame: 6.5 % for gamma = 5.73,
+# 39 % for gamma = 2) leave the beam list. The others reach r <= 0.75 x 5 mm and fall back by <= 1.25 mm.
+grid {
+  lambda0 = 0.8 um;  m_max = 0
+  radial_grid = uniform;  dr = 100 um;  r_max = 6 mm;  r_absorber = 2 m
+  dzeta = 20 um;  window_length = 4 mm
+  dz = 0.1 mm;  z_end = 5 mm
+}
+bunch mu    { species = muon-;  lifetime = 4 ps;  charge = 1e-6 pC;  energy = 500 MeV;  sigma_x = 50 um
+              emittance_x = 0 um;  sigma_z = 20 um;  zeta_center = 3.6 mm;  macroparticles = 40000 }
+bunch slow  { species = muon+;  lifetime = 4 ps;  charge = 1e-6 pC;  gamma = 2;  sigma_x = 50 um
+              emittance_x = 0 um;  sigma_z = 20 um;  zeta_center = 3.7 mm;  macroparticles = 40000 }
+bunch chain { species = pion-;  lifetime = 1 ps;  product_lifetime = 2 ps;  charge = 1e-6 pC;  energy = 2 GeV
+              sigma_x = 50 um;  emittance_x = 0 um;  sigma_z = 20 um;  zeta_center = 3.8 mm;  macroparticles = 40000 }
+output { dir = michel; every = 5; format = hdf5; particles = true; axis = false; maps = false }
+numerics { beam_dz_max = 0.1 mm }

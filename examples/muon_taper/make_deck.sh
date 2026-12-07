@@ -54,7 +54,7 @@ awk -v mode="$MODE" -v n0="${N0:-1e15}" -v xi0="${XI0:-9900}" -v grad="${GRAD:-0
   printf "}\n"
   printf "bunch driver {\n  charge = %g nC;  energy = %g GeV;  sigma_z = %g um;  sigma_x = %g um;  emittance_x = %g um\n", qd, ed, szd, srd, emd
   printf "  zeta_center = %.1f um;  macroparticles = 100000\n}\n", zd
-  printf "bunch witness {\n  species = %s;  decay = %s;  charge = %g fC;  energy = %g MeV\n", species, decay, qw, ekin
+  printf "bunch witness {\n  species = %s;  decay = %s;  decay_products = off;  charge = %g fC;  energy = %g MeV\n", species, decay, qw, ekin
   printf "  sigma_z = %.2f um;  sigma_x = %.2f um;  emittance_x = 1 um\n", 0.1 * kp, 0.2 * kp
   printf "  zeta_center = %.1f um;  macroparticles = 4000\n}\n", zd - xi0
   printf "numerics { beam_dz_max = 0.25 mm }\n"

@@ -443,6 +443,10 @@ void Simulation::writeBunchTable(const DiagSums& D) {
     std::fprintf(fp,
                  "# step  z[mm]  bunch  N  Q[pC]  E[MeV]  dE/E(rms)  sig_x[um]  sig_y[um]  eps_nx[um]  eps_ny[um]"
                  "  <zeta>[um]  sig_z[um]    (bunch 'trapped' = self-injected plasma electrons)\n");
+  if (fresh)  // the particle of every bunch: E is the kinetic energy and eps_n the emittance of that mass
+    for (const auto& B : cfg.bunches)
+      std::fprintf(fp, "# bunch %s: %s, particle.mass = %.9g m_e, particle.charge = %g e\n", B.name.c_str(),
+                   B.speciesName(), B.mass, B.charge_number);
   auto row = [&](std::string nm, const Stats& s, double mass = 1.0) {
     std::replace(nm.begin(), nm.end(), ' ', '_');  // keep one column per quantity
     std::fprintf(fp, "%6d %10.5f %-12s %8zu %10.4f %12.4f %10.3e %9.4f %9.4f %9.4f %9.4f %10.3f %9.4f\n", step_no,

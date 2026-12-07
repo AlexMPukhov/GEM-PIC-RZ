@@ -1,5 +1,6 @@
 # Decay of muons and pions (tests/muon.sh): monoenergetic bunches in vacuum over 1 m; the decay is on by default
-# for muons and pions and for any species with bunch.lifetime, decay = off switches it off.
+# for muons and pions and for any species with bunch.lifetime, decay = off switches it off. Muons and pions here decay by
+# weight loss (decay_products = off); the decays with products are tested in tests/pion_decay.sh.
 # Surviving charge Q(z) = Q0 exp(-z / (beta gamma c tau)):
 #   mu-  500 MeV  (gamma 5.7322, c tau = 658.638 m)            decay length 3717.6 m
 #   pi-  2 GeV    (gamma 15.330, c tau = 7.8045 m)             decay length 119.39 m
@@ -12,13 +13,13 @@ grid {
   dzeta = 50 um;  window_length = 20 mm
   dz = 2 cm;  z_end = 1 m
 }
-bunch mu     { species = muon-;  charge = 100 pC;  energy = 500 MeV;  sigma_x = 500 um;  emittance_x = 0 um
+bunch mu     { species = muon-;  decay_products = off;  charge = 100 pC;  energy = 500 MeV;  sigma_x = 500 um;  emittance_x = 0 um
                sigma_z = 200 um;  zeta_center = 18 mm;  macroparticles = 2000 }
-bunch pi     { species = pion-;  charge = 100 pC;  energy = 2 GeV;  sigma_x = 500 um;  emittance_x = 0 um
+bunch pi     { species = pion-;  decay_products = off;  charge = 100 pC;  energy = 2 GeV;  sigma_x = 500 um;  emittance_x = 0 um
                sigma_z = 200 um;  zeta_center = 15 mm;  macroparticles = 2000 }
-bunch pi_2ns { species = pion+;  decay = on;  lifetime = 2 ns;  charge = 100 pC;  energy = 2 GeV;  sigma_x = 500 um
+bunch pi_2ns { species = pion+;  decay_products = off;  lifetime = 2 ns;  charge = 100 pC;  energy = 2 GeV;  sigma_x = 500 um
                emittance_x = 0 um;  sigma_z = 200 um;  zeta_center = 12 mm;  macroparticles = 2000 }
-bunch stable { species = pion-;  decay = off;  charge = 100 pC;  energy = 2 GeV;  sigma_x = 500 um;  emittance_x = 0 um
+bunch stable { species = pion-;  decay = off;  decay_products = off;  charge = 100 pC;  energy = 2 GeV;  sigma_x = 500 um;  emittance_x = 0 um
                sigma_z = 200 um;  zeta_center = 9 mm;  macroparticles = 2000 }
 output { dir = decay; every = 0; particles = false; axis = false; maps = false }
 numerics { beam_dz_max = 1 mm }

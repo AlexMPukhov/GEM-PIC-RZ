@@ -1,6 +1,6 @@
 #!/bin/sh
 # Heavy bunch particles: muons and pions (bunch.species = muon- | muon+ | pion- | pion+), any charge-to-mass ratio
-# (bunch.mass with bunch.charge_number, the charge of one particle in e) and the decay (bunch.decay, bunch.lifetime;
+# (bunch.particle.mass with bunch.particle.charge, the charge of one particle in e) and the decay (bunch.decay, bunch.lifetime;
 # on by default for muons and pions).
 # 1) tests/muon_wake.deck: cold test bunches of gamma = 5.73 (mu-, mu+, pi- of 500 MeV, the muon given by mass and
 #    charge number, fully stripped carbon C6+ of 52.9 GeV, antiprotons of 4.44 GeV)
@@ -11,12 +11,12 @@
 #      energy  within 0.02 MeV  (the energy oscillates by ~1 MeV between the accelerating and decelerating phases;
 #                               C6+: 6 MeV, within 0.12 MeV; with the charge +e in the reference it misses by > 4 MeV)
 #    and the slip of the muon against (1/beta - 1) z of its initial energy (0.3 %), the opposite energy change of
-#    mu+ and mu-, mass + charge_number = the named species, the energy swing ~ 1/M seen through the reference
+#    mu+ and mu-, mass + particle.charge = the named species, the energy swing ~ 1/M seen through the reference
 #    (the electron or proton mass in the reference misses by more than 4 MeV).
 # 2) tests/muon_decay.deck: monoenergetic bunches in vacuum over 1 m (decay on by default): the charge in
 #    bunches.txt against Q0 exp(-z / (beta gamma c tau)) with the PDG lifetimes (and bunch.lifetime), relative 3e-6;
 #    decay = off keeps the charge.
-# 3) deck errors: unknown species, decay without a lifetime, mass with species, charge_number with species or zero,
+# 3) deck errors: unknown species, decay without a lifetime, mass with species, particle.charge with species or zero,
 #    radiation reaction with a multiply charged particle.
 # usage: sh tests/muon.sh <gempic_rz> [backend]
 set -e
@@ -76,7 +76,7 @@ below "C6+, reference with the charge +e: 4 MeV / max |E - E_ref|" \
   "$(orbit c6 $MC6 1 | awk '{ printf "%.3f", 4 / $3 }')" 1
 DC=$(awk '$1 == 0 && $3 == "c6" { e0 = $6 } $1 == 5 && $3 == "c6" { print $6 - e0 }' muon/bunches.txt)
 check "energy change at 5 cm: C6+ / mu+" "$(awk -v a="$DC" -v b="$DP" 'BEGIN { printf "%.4f", a / b }')" 6 0.03
-below "mass + charge_number against species = mu- : |dE| [MeV]" \
+below "particle.mass + particle.charge against species = mu- : |dE| [MeV]" \
   "$(awk -v a="$(last gen 6 muon/bunches.txt)" -v b="$(last mu_b 6 muon/bunches.txt)" 'BEGIN { d = a - b; if (d < 0) d = -d; print d }')" 0.002
 
 # ---- 2) decay
@@ -101,25 +101,25 @@ fails() {  # <label> <text of the message> <override ...>
 }
 fails "species = muon" "choose one of" "bunch mu.species=muon"
 fails "decay of electrons without lifetime" "no built-in lifetime" "bunch stable.species=electron" "bunch stable.decay=on"
-fails "charge_number with species" "goes with 'mass'" "bunch mu.charge_number=2"
-fails "mass with species" "not both" "bunch mu.mass=1 m_mu"
-sed 's/species = muon-;/mass = 1 m_mu;  charge_number = 0;/' "$SRC/tests/muon_decay.deck" > z0.deck
-if "$EXE" z0.deck --check > err.log 2>&1; then echo "  charge_number = 0: accepted  FAILED"; exit 1; fi
-grep -q "must not be zero" err.log && echo "  charge_number = 0: rejected  ok"
-sed 's/species = muon-;/mass = 4.001506 u;  charge_number = 2;/' "$SRC/tests/muon_decay.deck" > z2.deck
-"$EXE" z2.deck --check > z2.log 2>&1 || { echo "  charge_number = 2: rejected  FAILED"; cat z2.log; exit 1; }
-grep -q "+2 e), Q = 100 pC" z2.log && echo "  charge_number = 2 (alpha particles): accepted  ok"
+fails "particle.charge with species" "goes with 'particle.mass'" "bunch mu.particle.charge=2"
+fails "mass with species" "not both" "bunch mu.particle.mass=1 m_mu"
+sed 's/species = muon-;/particle.mass = 1 m_mu;  particle.charge = 0;/' "$SRC/tests/muon_decay.deck" > z0.deck
+if "$EXE" z0.deck --check > err.log 2>&1; then echo "  particle.charge = 0: accepted  FAILED"; exit 1; fi
+grep -q "must not be zero" err.log && echo "  particle.charge = 0: rejected  ok"
+sed 's/species = muon-;/particle.mass = 4.001506 u;  particle.charge = 2;/' "$SRC/tests/muon_decay.deck" > z2.deck
+"$EXE" z2.deck --check > z2.log 2>&1 || { echo "  particle.charge = 2: rejected  FAILED"; cat z2.log; exit 1; }
+grep -q "+2 e), Q = 100 pC" z2.log && echo "  particle.charge = 2 (alpha particles): accepted  ok"
 if "$EXE" z2.deck --check numerics.radiation_reaction=classical > err.log 2>&1; then
-  echo "  radiation reaction with charge_number = 2: accepted  FAILED"; exit 1; fi
-grep -q "charge +e or -e only" err.log && echo "  radiation reaction with charge_number = 2: rejected  ok"
+  echo "  radiation reaction with particle.charge = 2: accepted  FAILED"; exit 1; fi
+grep -q "charge +e or -e only" err.log && echo "  radiation reaction with particle.charge = 2: rejected  ok"
 # the switch: decay = off for the muon, decay = on for the pion that the deck keeps stable
 "$EXE" "$SRC/tests/muon_decay.deck" $O "bunch mu.decay=off" "bunch stable.decay=on" output.dir=sw > sw.log
 check "mu- with decay = off: charge after 1 m [pC]" "$(last mu 5 sw/bunches.txt)" 100 1e-9
 check "pi- with decay = on: charge after 1 m [pC]" "$(last stable 5 sw/bunches.txt)" "$(expect $MPI 2000 7.80450)" 3e-6
-sed 's/species = muon-;/mass = 1 m_mu;  charge_number = -1;  lifetime = 2.1969811 us;/' \
+sed 's/species = muon-;/particle.mass = 1 m_mu;  particle.charge = -1;  lifetime = 2.1969811 us;/' \
   "$SRC/tests/muon_decay.deck" > gen.deck
 "$EXE" gen.deck $O output.dir=gen > gen.log
-check "mass = 1 m_mu, lifetime = 2.1969811 us: charge after 1 m [pC]" "$(last mu 5 gen/bunches.txt)" "$(expect $MMU 500 658.63838)" 3e-6
+check "particle.mass = 1 m_mu, lifetime = 2.1969811 us: charge after 1 m [pC]" "$(last mu 5 gen/bunches.txt)" "$(expect $MMU 500 658.63838)" 3e-6
 # openPMD file of the alpha particles: charge 2 e, mass, weighting = number of real particles = Q / (2 e)
 if python3 -c "import numpy, h5py" 2>/dev/null; then
   "$EXE" z2.deck $O "bunch mu.energy=40 GeV" grid.z_end=4cm output.every=1 output.particles=true output.format=openpmd output.dir=op > op.log

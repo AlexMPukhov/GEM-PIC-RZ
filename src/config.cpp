@@ -1234,21 +1234,21 @@ void readBunch(const Block& b, const Deck& d, const Units& u, const GridConfig& 
     readBunchFile(b, d, u, g, B, warn);
     return;
   }
-  // species: a named particle, or any mass and any charge of the particle (mass, charge_number [e])
+  // species: a named particle, or any mass and any charge of the particle (particle.mass, particle.charge [e])
   double tau = 0.0;  // proper lifetime known for the species [1/omega0]
-  if (r.has("mass")) {
-    if (r.has("species")) r.failKey("mass", "give either 'species' or 'mass' (with charge_number), not both");
-    B.mass = r.num("mass", Dim::Mass);
-    if (!(B.mass > 0)) r.failKey("mass", "must be positive");
-    const double zc = r.has("charge_number") ? r.num("charge_number", Dim::None) : 1.0;
-    if (!(std::fabs(zc) > 0)) r.failKey("charge_number", "must not be zero (charge of one particle in units of e)");
+  if (r.has("particle.mass")) {
+    if (r.has("species")) r.failKey("particle.mass", "give either 'species' or 'particle.mass' (with particle.charge), not both");
+    B.mass = r.num("particle.mass", Dim::Mass);
+    if (!(B.mass > 0)) r.failKey("particle.mass", "must be positive");
+    const double zc = r.has("particle.charge") ? r.num("particle.charge", Dim::None) : 1.0;
+    if (!(std::fabs(zc) > 0)) r.failKey("particle.charge", "must not be zero (charge of one particle in units of e)");
     B.charge_number = zc;
     B.qm = zc / B.mass;
     char nm[80];
     std::snprintf(nm, sizeof nm, "particles (%.6g m_e, %+.6g e)", B.mass, zc);
     B.species = nm;
   } else {
-    if (r.has("charge_number")) r.failKey("charge_number", "goes with 'mass' (a named species has its own charge)");
+    if (r.has("particle.charge")) r.failKey("particle.charge", "goes with 'particle.mass' (a named species has its own charge)");
     const std::string sp = r.word("species", "electron", {"electron", "positron", "proton", "antiproton", "muon-",
                                                          "muon+", "pion-", "pion+", "mu-", "mu+", "pi-", "pi+"});
     const bool mu = sp.compare(0, 2, "mu") == 0, pi = sp.compare(0, 2, "pi") == 0;
@@ -1269,6 +1269,18 @@ void readBunch(const Block& b, const Deck& d, const Units& u, const GridConfig& 
     if (!(tau > 0))
       r.failKey("decay", "this species has no built-in lifetime: give 'lifetime' (proper lifetime, e.g. 26.033 ns)");
     B.lifetime = tau;
+  }
+  {
+    const bool pion = B.species == "pi-" || B.species == "pi+", muon = B.species == "mu-" || B.species == "mu+";
+    B.decay_products = r.flag("decay_products", (pion || muon) && B.lifetime > 0);
+    if (B.decay_products && !pion && !muon)
+      r.failKey("decay_products", "decay products are available for pions (pi -> mu nu) and muons (mu -> e nu nu) only");
+    if (B.decay_products && !(B.lifetime > 0)) r.failKey("decay_products", "needs decay = on");
+    if (r.has("product_lifetime")) {
+      if (!pion || !B.decay_products) r.failKey("product_lifetime", "is the lifetime of the muons of a pion bunch with decay products");
+      B.product_lifetime = r.num("product_lifetime", Dim::Time);
+      if (!(B.product_lifetime > 0)) r.failKey("product_lifetime", "must be positive");
+    }
   }
   // charge: magnitude from the deck, sign from the species
   const double q = std::fabs(r.num("charge", Dim::Charge));
@@ -1774,7 +1786,7 @@ std::vector<Config::BoxAdvice> Config::boxAdvice() const {
   std::vector<BoxAdvice> out;
   if (plasma.present) return out;  // fields screened over c / omega_p
   for (const auto& B : bunches) {
-    if (!(B.gamma < 1e5)) continue;
+    if (!(B.gamma < 1e5) || B.parent >= 0) continue;
     BoxAdvice A;
     A.name = B.name;
     const double half = (B.shape == BunchConfig::Shape::Gaussian) ? 3.0 * B.sigma_z : 0.5 * B.length;
@@ -1840,6 +1852,7 @@ std::vector<std::string> coneGridWarnings(const Config& c) {
     const auto& U = c.undulators[k];
     const double kk = (U.type == UndulatorConfig::Type::Planar) ? 0.5 * U.K * U.K : U.K * U.K;
     for (const auto& B : c.bunches) {
+      if (B.parent >= 0) continue;
       const double kr = 2.0 * PI / U.resonance(B.gamma);
       for (int h = 1; h <= H; ++h) {
         const int n = h + 1;
@@ -1956,6 +1969,39 @@ Config Config::fromDeck(const Deck& deck, std::vector<std::string>* warnings) {
     readBunch(*b, deck, c.units, c.grid, B, warn);
     c.bunches.push_back(B);
   }
+  // decay products: one more bunch per pion bunch (its muons) and per muon bunch (its electrons or positrons),
+  // after those of the deck; the muons of pions decay with products too
+  for (size_t b = 0; b < c.bunches.size(); ++b) {
+    if (!c.bunches[b].decay_products) continue;
+    const BunchConfig P = c.bunches[b];
+    const bool pion = P.species == "pi-" || P.species == "pi+";
+    BunchConfig D;
+    D.name = P.name + (pion ? "_mu" : "_e");
+    for (size_t k = 0; k < c.bunches.size(); ++k)
+      if (c.bunches[k].name == D.name)
+        throw DeckError(deck.source + ": bunch '" + D.name + "' has the name of the decay products of bunch '" + P.name + "'");
+    D.parent = int(b);
+    D.charge_number = P.charge_number;
+    if (pion) {
+      D.mass = MMU_OVER_ME;
+      D.species = P.qm < 0 ? "mu-" : "mu+";
+      D.lifetime = P.product_lifetime > 0 ? P.product_lifetime : TAU_MU_FS * c.units.omega0_per_fs();
+      D.decay_products = true;
+      // mean lab energy of the muons: gamma_pi E*, E* = (m_pi^2 + m_mu^2) / (2 m_pi)
+      D.gamma = P.gamma * 0.5 * (MPI_OVER_ME * MPI_OVER_ME + MMU_OVER_ME * MMU_OVER_ME) / (MPI_OVER_ME * MMU_OVER_ME);
+    } else {
+      D.mass = 1.0;
+      D.species = P.qm < 0 ? "electrons" : "positrons";
+      D.gamma = P.gamma * 0.35 * MMU_OVER_ME;  // mean lab energy: gamma_mu (7/20) m_mu c^2
+    }
+    D.qm = D.charge_number / D.mass;
+    D.sigma_x = P.sigma_x; D.sigma_y = P.sigma_y; D.sigma_z = P.sigma_z; D.length = P.length; D.shape = P.shape;
+    if (D.shape == BunchConfig::Shape::Function || D.shape == BunchConfig::Shape::File) D.shape = BunchConfig::Shape::Gaussian;
+    D.zeta_center = P.zeta_center;
+    D.macroparticles = 0;
+    c.bunches[b].product = int(c.bunches.size());
+    c.bunches.push_back(D);
+  }
   std::vector<std::string> planarStepWarnings;
   for (const Block* b : deck.all("undulator")) {
     UndulatorConfig U;
@@ -2009,7 +2055,7 @@ Config Config::fromDeck(const Deck& deck, std::vector<std::string>* warnings) {
       if (std::fabs(std::fabs(B.charge_number) - 1.0) > 1e-12)
         throw DeckError(deck.source + ": bunch '" + B.name +
                         "': numerics.radiation_reaction is implemented for particles of the charge +e or -e only "
-                        "(charge_number = 1 | -1)");
+                        "(particle.charge = 1 | -1)");
   if (c.wall.present && c.numerics.theta_stiff > 0 && (!c.wall.fn.empty() || c.wall.z_points.size() > 1))
     throw DeckError(deck.where(deck.single("wall")->line) +
                     ": a wall of varying radius cannot be combined with numerics.theta_stiff yet (a constant radius can)");
@@ -2218,6 +2264,7 @@ std::string Config::summary() const {
     const auto& U = undulators[k];
     std::string res;
     for (const auto& B : bunches) {
+      if (B.parent >= 0) continue;
       std::snprintf(buf, sizeof buf, "%s%s %.4g um", res.empty() ? "" : ", ", B.name.c_str(),
                     U.resonance(B.gamma) * um);
       res += buf;
@@ -2309,6 +2356,16 @@ std::string Config::summary() const {
   }
   for (size_t i = 0; i < bunches.size(); ++i) {
     const auto& B = bunches[i];
+    if (B.parent >= 0) {
+      const bool mu = B.mass > 1.0;
+      line("bunch[%zu] '%s': %s from the decay of '%s' (%s); empty at the start%s",
+           i, B.name.c_str(), B.speciesName(), bunches[size_t(B.parent)].name.c_str(),
+           mu ? "pi -> mu nu, isotropic in the pion frame, p* = 29.792 MeV/c"
+              : "mu -> e nu nu, Michel spectrum, isotropic in the muon frame",
+           B.product >= 0 ? ("; decay: c tau = " + std::to_string(B.lifetime * um * 1e-6) + " m, into bunch '" +
+                             bunches[size_t(B.product)].name + "'").c_str() : "");
+      continue;
+    }
     line("bunch[%zu] '%s': %s, Q = %.4g pC, E = %.5g MeV (gamma %.5g), dE/E = %.3g, sigma_x,y = %.4g, %.4g um, "
          "eps_n = %.4g, %.4g um, %s %.4g um at zeta = %.4g um, %d macroparticles",
          i, B.name.c_str(), B.speciesName(), B.charge_pC, (B.gamma - 1.0) * MC2_MEV * B.mass, B.gamma,
@@ -2318,8 +2375,11 @@ std::string Config::summary() const {
          (B.shape == BunchConfig::Shape::File ? B.file_center : B.zeta_center) * um,
          B.macroparticles);
     if (B.lifetime > 0)
-      line("        decay: c tau = %.6g m, decay length gamma beta c tau = %.6g m (weight loss; products not followed)",
-           B.lifetime * um * 1e-6, std::sqrt(B.gamma * B.gamma - 1.0) * B.lifetime * um * 1e-6);
+      line("        decay: c tau = %.6g m, decay length gamma beta c tau = %.6g m (%s)",
+           B.lifetime * um * 1e-6, std::sqrt(B.gamma * B.gamma - 1.0) * B.lifetime * um * 1e-6,
+           B.decay_products ? ("each macroparticle turns into a particle of bunch '" + bunches[size_t(B.product)].name +
+                               "' at its own random decay time").c_str()
+                            : "weight loss; products not followed");
     if (B.shape == BunchConfig::Shape::File)
       line("        from %s (rms length %.4g um, extent %.4g ... %.4g um)", B.file_info.c_str(), B.sigma_z * um,
            B.zeta_min * um, B.zeta_max * um);
