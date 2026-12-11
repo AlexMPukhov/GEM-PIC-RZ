@@ -14,6 +14,9 @@ identifiers:
   - type: doi
     value: "10.5281/zenodo.23600179"
     description: "GEM-PIC-RZ 1.0.0"
+  - type: doi
+    value: "10.5281/zenodo.25082151"
+    description: "GEM-PIC-RZ 1.1.0"
 date-released: "2026-12-11"
 repository-code: "https://github.com/AlexMPukhov/GEM-PIC-RZ"
 license: BSD-3-Clause
