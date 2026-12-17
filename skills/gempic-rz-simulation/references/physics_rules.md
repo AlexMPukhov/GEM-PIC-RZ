@@ -130,8 +130,8 @@ resolves (FEL, coherent undulator emission) is in the fields already and needs n
     Helical wiggler: Δγ = (2/3) r_e γ² K² k_u² L; planar: K²/2 for K². A linear ramp of the field over a length
     L_ramp counts L_ramp/3.
   - betatron motion in a fully blown-out channel (focusing force m c² k_p² r/2): dγ/dz = (2/3) r_e γ² k_p⁴ ⟨r²⟩/4,
-    with ⟨r²⟩ = 2 σ_x² for a round bunch. The loss grows with the square of the oscillation amplitude: a few
-    particles at large radius carry most of it.
+    with ⟨r²⟩ = 2 σ_x² for a round bunch. The loss grows with the square of the oscillation amplitude, so the
+    outer particles lose most and the bunch gains energy spread even with `classical`.
   - number of photons per particle: (5/(2√3)) α K k_u L in a wiggler (helical: 0.0662 K per period). Below
     some tens of photons the loss distribution is far from a Gaussian: use `stochastic`, not `gaussian`.
 - **Steps.** The loss goes with the square of the field at the particle, so `grid.dz` and

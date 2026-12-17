@@ -85,7 +85,7 @@ A skill is installed without the rest of the repository, so it carries copies. T
   1. the format of the specification (names, description length, `SKILL.md` ≤ 500 lines, every file a `SKILL.md`
      names exists);
   2. the copies equal their sources (`tools/sync_skills.sh --check`);
-  3. every deck key that the hand-written skill files name as `block.key` (56 keys) is read by the parser (string
+  3. every deck key that the hand-written skill files name as `block.key` (65 keys) is read by the parser (string
      literal in `src/config.cpp`) and documented for that block in `docs/input_deck.md`;
   4. every ```` ```deck ```` snippet of the skill files passes `gempic_rz --check`;
   5. every deck of the skills passes `--check` and runs 3 steps with the real executable, with finite numbers in

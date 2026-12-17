@@ -138,6 +138,10 @@ documentation is `README.md`. Moved here from `CLAUDE.md` on 2026-12-10, text un
   examples copied into the skill run `sh tools/sync_skills.sh`; a new deck key that the skill should know is
   written as `block.key` in the skill files. ctest `agent_skill` checks format, copies, keys and runs the decks.
   The skills are public text: nothing from CLAUDE-notes goes in. QUARZ and VLPL can follow the same pattern.
+  Radiation reaction added to the skill (branch `skill-radiation-reaction`, 2026-12-17): rule 9 in SKILL.md, a
+  section in references/physics_rules.md and the skill-only example `wiggler_radiation_reaction.deck` (51 GeV,
+  helical wiggler, K = 10; classical loss 1.0001 x Landau-Lifshitz, stochastic rms 1.0000 x Sokolov-Ternov).
+  ctest `agent_skill`: 65 keys, 7 decks. The betatron estimate in the skill is a formula, not a tested case.
 - **openPMD z = const snapshots** (branch `openpmd-zplane`, 2026-11-10; feedback of Anton Golovanov, FBPIC user):
   an output step is the plane z = s (slice zeta crossed it at t = (s - zeta)/c), not a t = const snapshot.
   Alexander's decision: extend openPMD with position snapshots, GEM-PIC-RZ writes them. Iteration attributes
