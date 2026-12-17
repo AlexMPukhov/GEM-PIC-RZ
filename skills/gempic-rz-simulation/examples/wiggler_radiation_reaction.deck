@@ -1,0 +1,74 @@
+# ============================================================================
+#  Radiation reaction of a beam: 51 GeV electrons (gamma = 1e5) in a helical
+#  wiggler, period 1 cm, K = 10 (B = 10.7 T), 12 periods with one period of
+#  linear ramp at each end.  No plasma, 1 fC: only the wiggler field acts.
+#  The template for "energy loss and energy spread by synchrotron radiation"
+#  (wiggler, undulator, betatron motion in a plasma, chicane dipoles).
+#
+#  Estimates to make BEFORE the run (README "Radiation reaction of beams"):
+#    chi = gamma B / (4.41e9 T) = 2.4e-4            (the model is valid for chi <~ 1e-2)
+#    loss (Landau-Lifshitz; helical: |B| constant)
+#      Delta gamma = (2/3) r_e gamma^2 K^2 k_u^2 L_eff = 79.1,  L_eff = 10.67 periods
+#      (a linear ramp of one period counts 1/3; planar undulator: K^2 / 2 instead of K^2)
+#    photons per particle (5 / (2 sqrt 3)) alpha K k_u L = 7.3 (L = 11 periods: a ramp counts 1/2):
+#      few photons, the loss distribution is far from a Gaussian
+#
+#  Result (192 steps, 100000 particles, 14 s on 4 threads per run), against an RK4 of the Landau-Lifshitz energy
+#  and of the Sokolov-Ternov variance (tests/radiation.py of the repository: loss 79.05, rms 61.14):
+#    classical  : loss of gamma 79.058 = 1.0001 x reference; no energy spread (dE/E = 2e-9)
+#    stochastic : loss of gamma 78.82 (statistical error 0.19), rms of gamma 1.0000 x reference; no particle gains
+#                 energy.  In bunches.txt: E from 51099.38 to 51059.00 MeV, dE/E(rms) from 0 to 6.13e-4
+#    gaussian   : the same mean and rms, but 9.9 % of the particles gain energy
+#
+#  The three warnings of --check are expected here: the resonant wavelength (5e-5 um) and the cone of its harmonics
+#  are far below the grid.  That is the case this model is for: the grid carries no radiation at all, the loss by
+#  the unresolved incoherent emission is applied to the particles.  (In an FEL deck the same two warnings are
+#  errors of the grid.)  "no plasma block" is intended.
+#
+#  run:   OMP_NUM_THREADS=4 gempic_rz wiggler_radiation_reaction.deck numerics.backend=openmp
+#         ... numerics.radiation_reaction=classical output.dir=wiggler_rr_classical     (the drag alone)
+#  look:  the columns E[MeV] and dE/E(rms) of <output.dir>/bunches.txt against z
+# ============================================================================
+
+grid {
+  lambda0       = 0.8 um          # only defines the code units here
+  m_max         = 1
+  radial_grid   = uniform
+  dr            = 1 um
+  r_max         = 40 um
+  dzeta         = 0.1 um
+  window_length = 2 um
+  dz            = 0.625 mm        # 16 steps per wiggler period: the loss goes with |B|^2 at the particle
+  z_end         = 12 cm
+}
+
+undulator {
+  type         = helical
+  period       = 1 cm
+  K            = 10
+  periods      = 12
+  ramp_periods = 1
+}
+
+bunch {
+  name           = b
+  charge         = 1 fC           # weak: no collective fields
+  gamma          = 1e5
+  sigma_x        = 2 um           # two radial cells (the fields play no role here)
+  emittance_x    = 0 um           # cold beam: all energy spread at the end is from the radiation
+  sigma_z        = 0.1 um
+  zeta_center    = 1 um
+  macroparticles = 100000         # statistical error of the mean loss: rms / sqrt(N)
+}
+
+output {
+  dir   = wiggler_rr
+  every = 0                       # start and end only; bunches.txt has every step
+}
+
+numerics {
+  iterations         = 1          # no plasma
+  beam_dz_max        = 0.625 mm   # sub-steps of the beam push: 16 per period
+  beam_filter        = 0
+  radiation_reaction = stochastic # off | classical (Landau-Lifshitz drag) | stochastic (photon recoil) | gaussian
+}

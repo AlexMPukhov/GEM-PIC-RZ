@@ -54,7 +54,7 @@ skills/
   gempic-rz-setup/
     SKILL.md                    clone, build, ctest, backends (serial, OpenMP, MPI, CUDA), output, cluster jobs
   gempic-rz-simulation/
-    SKILL.md                    which code for which problem, dialogue first, deck in one page, 8 rules,
+    SKILL.md                    which code for which problem, dialogue first, deck in one page, 9 rules,
                                 "verify before delivering"; hard rule: the agent does not modify the source
     references/input_deck.md    all blocks, keys, units, defaults         (copy of docs/input_deck.md)
     references/physics_rules.md how to choose grid, box and steps; what the code can and cannot model
@@ -63,6 +63,7 @@ skills/
     examples/*.deck             lwfa_witness, pwfa_driver_witness, fel_sase, undulator_emission  (copies of examples/)
                                 lwfa_plain (plain LWFA, all numbers from plasma_numbers.py)
                                 lasy_laser (laser from a LASY file, focus 0.3 mm inside the run)
+                                wiggler_radiation_reaction (radiation reaction against Landau–Lifshitz and Sokolov–Ternov)
     scripts/plasma_numbers.py   λ_p, c/ω_p, P/P_c, matched spot; starting values of grid, box, ramp, focus
     scripts/plot_run.py         table per output step (numpy); quick-look figure (matplotlib)
     scripts/make_lasy_gaussian.py  a Gaussian pulse as a LASY envelope file (numpy, h5py)
@@ -70,7 +71,7 @@ skills/
 
 What the simulation skill makes an agent do: copy the closest example, change the physics, choose the numerical
 parameters from the rules (carrier resolved, window, `dz` as an accuracy parameter, a radial grid that does not
-reflect radiation, the box, the FEL resolution, the limits of the model, e.g. density down-ramp injection belongs to
+reflect radiation, the box, the FEL resolution, radiation reaction of beams, the limits of the model, e.g. density down-ramp injection belongs to
 a full PIC code), and then verify: `gempic_rz deck --check`, every warning fixed or explained, a cost estimate, a
 smoke run of a few steps, the full run, numbers reported.
 

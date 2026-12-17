@@ -25,7 +25,8 @@ Keys are written `block.key`; their units and defaults are in `input_deck.md` (s
 | ionization injection (`ion.ionization = adk`), against FBPIC to 10 % in charge | energy taken from the laser by ionization; collisional ionization |
 | mobile ions, ion collapse | strongly three-dimensional structures that need many azimuthal modes |
 | undulators and FEL with the radiation on the grid (against GENESIS), harmonics, space charge | wavelengths the ζ grid does not resolve |
-| plasma lenses, quadrupoles, solenoids, thin chicanes; chained stages through openPMD files | synchrotron radiation and dispersion inside a chicane |
+| plasma lenses, quadrupoles, solenoids, thin chicanes; chained stages through openPMD files | emittance growth by dispersion and coherent synchrotron radiation inside a chicane |
+| radiation reaction of beams (`numerics.radiation_reaction`): energy loss and quantum energy spread in wigglers, undulators, plasma channels and chicane dipoles (against Landau–Lifshitz and Sokolov–Ternov) | χ ≳ 10⁻² (quantum reduction of the power), the emitted photons themselves, pair production; radiation of the streaming plasma electrons |
 | lasers from LASY files, flying focus fed through the radial boundary | |
 | metal walls of slowly varying radius, dielectric linings, a resonant medium (`bound_electrons`) | reflections at steps and irises; dispersive dielectrics |
 
@@ -108,6 +109,47 @@ injection with FBPIC, then acceleration here; worked example in the repository: 
   (`grid.r_absorber` > `grid.r_max`); the radiation needs k_⊥ dr ≲ 1 inside its cone (next section).
 - Shot noise: `bunch.shot_noise = fawley` with `bunch.noise_wavelength` = λ_r for the noise of the real electrons;
   `quiet` for a seeded amplifier. Diagnostics: `fel.txt`, `fel_power.txt` (written automatically).
+
+## Step by step: radiation reaction of a beam
+
+For the energy a beam loses by incoherent synchrotron radiation at wavelengths far below the grid: wigglers and
+undulators, betatron motion in a plasma channel, the dipoles of a chicane. The coherent radiation that the grid
+resolves (FEL, coherent undulator emission) is in the fields already and needs none of this.
+
+- Switch: `numerics.radiation_reaction` = `classical` (Landau–Lifshitz drag: the mean loss, no spread),
+  `stochastic` (recoil of discrete photons: the same mean loss and the energy spread it causes; a particle never
+  gains energy) or `gaussian` (Fokker–Planck model, for comparison only: particles can gain energy). Default `off`.
+  Run `classical` and `stochastic` when the user asks for loss and spread: their difference is the quantum part.
+- It acts on the beam list (bunches and trapped electrons), particles of charge ±e of any mass. The plasma
+  electrons that stream through the window do not radiate. The photons are not tracked.
+- **Validity: χ ≲ 10⁻²**, with χ = γ B_eff / (4.41·10⁹ T) for electrons, B_eff the field that bends the particle
+  (wiggler: B = K · 1.0709·10⁴ T / λ_u[µm]; plasma channel: e c B_eff = the focusing force). Above that the
+  emitted power is overestimated (the quantum reduction ≈ 1 − 5.95 χ is not included): say so.
+- **Estimate before the run,** and compare afterwards:
+  - mean loss in a field of constant strength: dγ/dz = (2/3) r_e γ² (e B_eff / (m c))²/c², r_e = 2.818·10⁻¹⁵ m.
+    Helical wiggler: Δγ = (2/3) r_e γ² K² k_u² L; planar: K²/2 for K². A linear ramp of the field over a length
+    L_ramp counts L_ramp/3.
+  - betatron motion in a fully blown-out channel (focusing force m c² k_p² r/2): dγ/dz = (2/3) r_e γ² k_p⁴ ⟨r²⟩/4,
+    with ⟨r²⟩ = 2 σ_x² for a round bunch. The loss grows with the square of the oscillation amplitude: a few
+    particles at large radius carry most of it.
+  - number of photons per particle: (5/(2√3)) α K k_u L in a wiggler (helical: 0.0662 K per period). Below
+    some tens of photons the loss distribution is far from a Gaussian: use `stochastic`, not `gaussian`.
+- **Steps.** The loss goes with the square of the field at the particle, so `grid.dz` and
+  `numerics.beam_dz_max` must resolve the period of that field: ≤ 1/16 of the wiggler period or of the betatron
+  length (a step that averages over the oscillation loses part of the radiation).
+  The loss per sub-step must stay small compared with γ.
+- **Undulators with K ≲ 2:** the energy spread is not that of a local constant field (the photons are the
+  undulator harmonics). Inside an `undulator` block the code corrects the variance itself (factor 1.29 at K = 1
+  planar, 1.93 at K = 0.5); nothing to set.
+- **Chicanes:** with `chicane.bend_angle` and `chicane.bend_length` (and `chicane.dipoles`, default 4) the
+  incoherent radiation of the dipoles is applied with the thin chicane. Its transverse effects (emittance growth
+  by dispersion) and coherent synchrotron radiation are not modelled.
+- **Grid.** Without plasma and with a weak bunch the fields play no role: a short window and a coarse grid are
+  enough, as in `examples/wiggler_radiation_reaction.deck` (51 GeV, helical wiggler, K = 10: loss 1.0001 × the
+  Landau–Lifshitz value, rms energy 1.0000 × Sokolov–Ternov). Its `--check` warnings about the unresolved resonant
+  wavelength are expected there, and only there: the radiation is not meant to be on the grid.
+- **Reading the result:** `bunches.txt`, columns `E[MeV]` and `dE/E(rms)` against z. The statistical error of the
+  mean loss is (rms of γ)/√N: with the stochastic model 10⁵ macroparticles give about 0.3 % of the rms.
 
 ## The radial grid must not reflect radiation
 

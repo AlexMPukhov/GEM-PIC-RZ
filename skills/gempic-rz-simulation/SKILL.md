@@ -1,6 +1,6 @@
 ---
 name: gempic-rz-simulation
-description: Write, check, run and debug input decks for the plasma simulation code GEM-PIC-RZ (Galilean electromagnetic particle-in-cell, quasi-cylindrical RZ geometry, window moving at c). Use for laser wakefield acceleration (LWFA), beam-driven wakefields (PWFA), witness bunches, ionization injection, undulators and free-electron lasers (FEL), lasers from LASY files, flying focus, plasma lenses and chicanes, dielectric or metal structures, and for choosing the grid resolution, reading the output (bunches.txt, axis, maps, HDF5, openPMD) or finding out why a run gives wrong or noisy results. Not for full-PIC codes (FBPIC, WarpX, Smilei, EPOCH) or the quasi-static code QUARZ. If gempic_rz is not built yet, use the skill gempic-rz-setup first.
+description: Write, check, run and debug input decks for the plasma simulation code GEM-PIC-RZ (Galilean electromagnetic particle-in-cell, quasi-cylindrical RZ geometry, window moving at c). Use for laser wakefield acceleration (LWFA), beam-driven wakefields (PWFA), witness bunches, ionization injection, undulators and free-electron lasers (FEL), radiation reaction of beams (synchrotron, betatron and wiggler losses), lasers from LASY files, flying focus, plasma lenses and chicanes, dielectric or metal structures, and for choosing the grid resolution, reading the output (bunches.txt, axis, maps, HDF5, openPMD) or finding out why a run gives wrong or noisy results. Not for full-PIC codes (FBPIC, WarpX, Smilei, EPOCH) or the quasi-static code QUARZ. If gempic_rz is not built yet, use the skill gempic-rz-setup first.
 license: BSD-3-Clause
 compatibility: Needs the gempic_rz executable (skill gempic-rz-setup). The helper scripts need python3; plotting needs numpy and matplotlib, LASY files need h5py and a build with HDF5.
 metadata:
@@ -86,6 +86,7 @@ full path.
 | `examples/pwfa_driver_witness.deck` | beam-driven wake: 1 GeV drive and witness bunches, 1e17 cm^-3, `m_max = 0` | minutes |
 | `examples/fel_sase.deck` | high-gain FEL from noise: helical undulator, 4 kA, 10 nm; gain length against Ming Xie | ~8 min on 2 cores |
 | `examples/undulator_emission.deck` | coherent emission of a short bunch in a planar undulator against the radiation integral | ~2 min on 2 cores |
+| `examples/wiggler_radiation_reaction.deck` | radiation reaction: 51 GeV electrons in a helical wiggler, energy loss against Landau–Lifshitz, energy spread against Sokolov–Ternov | ~15 s on 4 threads |
 | `examples/lasy_laser.deck` | LWFA with the laser from a LASY envelope file, propagated exactly to its focus (`scripts/make_lasy_gaussian.py` writes the file) | ~1 min on 8 threads |
 
 ## The deck in one page
@@ -137,6 +138,12 @@ Details, numbers and the reasons are in `references/physics_rules.md`.
    self-injected charge are not quantitative**: do that stage with a full PIC code and import the beam
    (`bunch.file`, openPMD). Ionization injection, acceleration, transport and FEL are fine.
 8. Never call GEM-PIC-RZ "quasi-static": it keeps the slow derivative of the forward field.
+9. **Radiation reaction** (energy loss and energy spread of a beam by synchrotron, betatron or wiggler
+   radiation at wavelengths far below the grid) is off by default: `numerics.radiation_reaction = classical`
+   (Landau–Lifshitz drag) or `stochastic` (photon recoil, adds the energy spread). Valid for χ ≲ 10⁻²: compute χ
+   and the expected loss before the run. `grid.dz` and `numerics.beam_dz_max` must resolve the wiggler or betatron
+   period (1/16): the loss goes with the square of the field at the particle. Start from
+   `examples/wiggler_radiation_reaction.deck`; details in `references/physics_rules.md`.
 
 `python3 scripts/plasma_numbers.py --density 1e18 --a0 2 [--waist 15 --tau 30] --length 2` prints lambda_p,
 c/omega_p, P/P_c, the matched spot and starting values for the grid, the box, the ramp, the focus,

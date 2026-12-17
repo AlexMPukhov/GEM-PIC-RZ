@@ -89,6 +89,7 @@ z, uz, w = ts.get_particle(["z", "uz", "w"], species="witness", iteration=100)
 | PWFA | accelerating and decelerating field | `axis_*.txt` | of order √(n/n_c) in the blowout regime; transformer ratio ≤ 2 for a symmetric driver |
 | FEL | gain curve | `fel_power.txt` (column of a ζ slice inside the bunch's radiation), `fel.txt` | exponential stage: fit ln P against z; 1D gain length λ_u/(4π√3 ρ) |
 | undulator emission | radiated energy, spectrum | `h5_extract … energy`, `… spectrum` | N_u-cycle pulse at λ_r ahead of the bunch |
+| radiation reaction | mean energy and energy spread against z | `bunches.txt` (`E[MeV]`, `dE/E(rms)`) | loss (2/3) r_e γ² K² k_u² L in a helical wiggler; `classical` adds no spread, `stochastic` adds the Sokolov–Ternov spread; no particle gains energy (see physics_rules.md) |
 
 Report numbers with their source file and step. If a quantity is noisy or resolution dependent, say so and show
 the comparison (see "Convergence check" in physics_rules.md).
