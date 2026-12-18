@@ -114,9 +114,13 @@ documentation is `README.md`. Moved here from `CLAUDE.md` on 2026-12-10, text un
   them to an reasonable weight". A trapped macroparticle above the limit joins the beam list as n = ceil(|q|/limit)
   pieces (<= trap_split_max = 64), same momentum and zeta, radii spread over its radial cell (exact charge, momentum,
   current, centre of charge). Default auto = 2 pi (c/omega_p) dr_min Delta n0 / (ppc_r ppc_phi) (proposed by Claude;
-  the default value is Alexander's decision). Serial (Simulation::trapToBeam), engine (trap kernel; the beam list /
+  Alexander: "Yes, auto on", accepted on 2026-12-18). Serial (Simulation::trapToBeam), engine (trap kernel; the beam list /
   MPI trap list reserve room for the pieces, Engine::trapSplitExtra), MPI host pipeline. The same deck with
-  trap_max_charge = off is bit-identical to before. Open: the V4 rerun with the split (CPU vs GPU) in CLAUDE-notes.
+  trap_max_charge = off is bit-identical to before. Reruns of the case (CLAUDE-notes): with a fine radial region
+  covering the bubble sheath the trapped charge falls about 7 times and agrees between runs to ~10 %; the emittance
+  of a heavily loaded second bucket still scatters +-60 % between runs (6 runs, continuous spread, no CPU/GPU
+  difference: a noise-seeded instability). The split removes point charges; it does not replace radial resolution
+  at the bubble sheath.
 - **Metal wall** (branch `metal-wall`; block `wall`, README "Metal walls", ctest wall_*): perfectly conducting
   wall r = r_w(z) inside the grid (FieldSolver::setWall: last face K, ghost centre of E_z at r_w, zero B_z flux,
   fields outside zero; absorber off). Sloped wall: E_z = -r_w' E_r at the wall (kept in e[K]); widening wall: the
