@@ -336,6 +336,10 @@ if(GEMPIC_HAVE_HDF5)
   add_test(NAME openpmd_viewer
     COMMAND sh ${CMAKE_SOURCE_DIR}/tests/openpmd_viewer.sh $<TARGET_FILE:gempic_rz> $<TARGET_FILE:h5_extract>)
   set_tests_properties(openpmd_viewer PROPERTIES SKIP_RETURN_CODE 77)
+  # tools/openpmd_rectilinear.py on a VLPL-RZ file with a stretched radial grid (rippic_r_nodes)
+  add_test(NAME openpmd_vlpl_nodes
+    COMMAND sh -c "command -v python3 > /dev/null || exit 77; exec python3 ${CMAKE_SOURCE_DIR}/tests/vlpl_nodes.py ${CMAKE_SOURCE_DIR}/tools")
+  set_tests_properties(openpmd_vlpl_nodes PROPERTIES SKIP_RETURN_CODE 77)
   add_test(NAME undulator
     COMMAND sh ${CMAKE_SOURCE_DIR}/tests/undulator.sh $<TARGET_FILE:gempic_rz> $<TARGET_FILE:h5_extract>)
   # beam push in a planar undulator at dz = lambda_u / 16: numerics.beam_field = mean against level
