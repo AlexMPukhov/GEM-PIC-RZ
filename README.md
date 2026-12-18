@@ -221,7 +221,7 @@ deck of the skill for 3 steps with the real executable. Details and the result o
 | `tests/analytic_laser.sh`, `tests/test_analytic.cpp` | analytic laser pulses: field against the grid-laser formula, the solver-propagated grid laser and the vacuum Maxwell equations; drift of an electron born at rest; beam push against RK4; ionization yields against ADK (also with the carrier unresolved by the grid); localized ionization in a beam-driven wake; backends = serial |
 | `tools/h5_extract.cpp` | reads the HDF5 files and the native records of the openPMD files: tables of axis, map, beam, field line-outs (also an example reader) |
 | `tools/gempic_gui.py`, `tools/gempic_gui.html` | GUI: deck editor, run control and live plots in the browser (see "GUI"); test `tests/gui.sh`, `tests/gui_check.py` |
-| `tools/openpmd_rectilinear.py` | Python reader of openPMD meshes on regular and rectilinear (non-uniform) grids, GEM-PIC-RZ and QUARZ |
+| `tools/openpmd_rectilinear.py` | Python reader of openPMD meshes on regular and rectilinear (non-uniform) grids: GEM-PIC-RZ, QUARZ, and VLPL-RZ (stretched radial grid in `rippic_r_nodes`; ctest openpmd_vlpl_nodes). Use it for every hand-off from another code |
 | `tests/hdf5.sh` | HDF5 files read back against the text output (double and single precision) |
 | `tests/flexgrid.sh`, `tests/flexgrid.deck` | free-hand ζ and z grids: constant-step tables = uniform grid; parallel backend = serial; restart, also with a new z grid |
 | `tests/radiation.sh` (+ `.deck`, `.py`, `radiation_chicane.deck`, `radiation_extra.py`) | radiation reaction of the beam list: wiggler (Landau–Lifshitz, Sokolov–Ternov), planar undulator (radiation-integral variance), thin chicane (zero-loss probability) |
@@ -510,7 +510,8 @@ openPMD 1.1 has no non-uniform grids. On request the files also hold the exact d
 (`output.openpmd_grid = both` or `native`; default `uniform`, because openpmd-viewer fails on them): records `native_*` whose
 node positions are data sets referenced by the mesh attribute `gridCoordinates`. This is the form we propose for
 openPMD 2.0 ([`docs/openpmd_rectilinear.md`](docs/openpmd_rectilinear.md)); QUARZ writes an interim variant.
-`h5_extract` and `tools/openpmd_rectilinear.py` read both.
+`h5_extract` and `tools/openpmd_rectilinear.py` read both; the Python reader also reads VLPL-RZ files, whose stretched radial grid is
+only in the mesh attribute `rippic_r_nodes` (`gridSpacing` = the smallest dr). Never take radii from `gridSpacing` alone.
 
 ## Checkpoints and restart
 

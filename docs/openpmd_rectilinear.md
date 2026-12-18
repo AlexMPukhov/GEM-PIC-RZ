@@ -95,6 +95,9 @@ Once 2.0 is out, the geometry becomes `thetaMode` and the files conform.
   also carry the older `quarz_r_nodes`. Its ξ axis is regular.
 - **Readers:** `tools/openpmd_rectilinear.py` (Python, in both repositories) reads both forms, and so does
   GEM-PIC-RZ's `h5_extract`.
+- **VLPL-RZ** (openPMD 1.1) writes stretched radial grids with `geometry = "thetaMode"`, `gridSpacing` = the smallest
+  dr and the cell boundaries in the private mesh attribute `rippic_r_nodes`; regular readers misread these files.
+  `tools/openpmd_rectilinear.py` uses the nodes (ctest `openpmd_vlpl_nodes`); VLPL is to write the form above.
 
 ## Implementations
 

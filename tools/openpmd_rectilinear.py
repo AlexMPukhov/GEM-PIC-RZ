@@ -4,7 +4,10 @@ GEM-PIC-RZ (native_E_r, ...) and of QUARZ (output.openpmd_grid = native).
 A rectilinear mesh is a regular openPMD mesh with, for some axes, explicit node positions: the mesh
 attribute gridCoordinates names one 1D data set per axis ("" = regular axis), as proposed for openPMD
 2.0 (docs/openpmd_rectilinear.md); the interim form of openPMD 1.1 files (QUARZ) keeps them in the
-attribute gridCoordinates_<axis label>. Regular axes: gridGlobalOffset + (i + position) * gridSpacing. Positions are in units of gridUnitSI, relative to
+attribute gridCoordinates_<axis label>. VLPL-RZ files (openPMD 1.1, geometry "thetaMode") keep the cell
+boundaries of a stretched radial grid in the mesh attribute rippic_r_nodes (gridSpacing is only the smallest dr):
+they are used too, with the component's position (0 = boundary, 0.5 = cell centre). Never compute radii of such
+files from gridSpacing. Regular axes: gridGlobalOffset + (i + position) * gridSpacing. Positions are in units of gridUnitSI, relative to
 gridGlobalOffset. Works with geometry "thetaMode" and with "other" + geometryParameters
 "thetaMode;...", the interim marking of rectilinear thetaMode meshes.
 
@@ -77,10 +80,16 @@ def read_mesh(path, name, component=None, iteration=None):
             coords = f[_s(paths[d])][...]
         if coords is None:  # interim form (QUARZ, openPMD 1.1 files): attribute per axis
             coords = _attr(obj, parent, "gridCoordinates_" + lab)
+        nodes = _attr(obj, parent, "rippic_r_nodes") if coords is None and lab == "r" else None
         if coords is not None:  # rectilinear axis: explicit node positions
             x = np.asarray(coords, float)
             if len(x) != n:
                 raise ValueError(f"{name}: gridCoordinates_{lab} has {len(x)} entries, the data {n}")
+        elif nodes is not None:  # VLPL-RZ files: geometry "thetaMode", gridSpacing = smallest dr, the
+            nodes = np.asarray(nodes, float)  # cell boundaries r_0..r_N in rippic_r_nodes (stretched grids)
+            if len(nodes) < n + 1:
+                raise ValueError(f"{name}: rippic_r_nodes has {len(nodes)} entries, the data {n} cells")
+            x = nodes[:n] + pos[d] * (nodes[1:n + 1] - nodes[:n])  # position 0: node, 0.5: cell centre
         else:  # regular axis
             x = (np.arange(n) + pos[d]) * dx[d]
         axes[lab] = (off[d] + x) * unit

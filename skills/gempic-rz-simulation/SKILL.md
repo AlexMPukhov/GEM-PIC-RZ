@@ -137,6 +137,11 @@ Details, numbers and the reasons are in `references/physics_rules.md`.
    self-injected charge are not quantitative**: do that stage with a full PIC code and import the beam
    (`bunch.file`, openPMD). Ionization injection, acceleration, transport and FEL are fine.
 8. Never call GEM-PIC-RZ "quasi-static": it keeps the slow derivative of the forward field.
+9. **Hand-offs from other codes: read the source grid, never assume it.** Fields of another code (FBPIC, VLPL-RZ,
+   QUARZ, GEM-PIC-RZ itself) may sit on a stretched radial grid. Read every mesh with `tools/openpmd_rectilinear.py`
+   (`gridCoordinates`, QUARZ `gridCoordinates_r`, VLPL `rippic_r_nodes`), never radii from `gridSpacing` alone: VLPL
+   files say `geometry = "thetaMode"` with `gridSpacing` = the smallest dr. After the hand-off compare the laser energy,
+   a0 and the bunch moments printed on import with the source (equal to ~1 %) before the long run.
 
 `python3 scripts/plasma_numbers.py --density 1e18 --a0 2 [--waist 15 --tau 30] --length 2` prints lambda_p,
 c/omega_p, P/P_c, the matched spot and starting values for the grid, the box, the ramp, the focus,
