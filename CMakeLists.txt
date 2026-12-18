@@ -194,6 +194,18 @@ if(TARGET gempic_rz_gpuemu)
     COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:gempic_rz_gpuemu> -DCMP=$<TARGET_FILE:compare_columns>
             -DBACKEND=openmp -DSRC=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/tests/regression.cmake)
 endif()
+# numerics.theta_stiff with the partition method (team-parallel solves, factored pentadiagonal matrix) against the
+# serial solver, real and complex shifts
+foreach(b IN LISTS GEMPIC_TEST_BACKENDS)
+  if(NOT b STREQUAL "serial")
+    add_test(NAME stiff_partition_${b} COMMAND sh ${CMAKE_SOURCE_DIR}/tests/stiff_partition.sh
+             $<TARGET_FILE:gempic_rz> $<TARGET_FILE:compare_columns> ${b})
+  endif()
+endforeach()
+if(TARGET gempic_rz_gpuemu)
+  add_test(NAME stiff_partition_gpu_emulation COMMAND sh ${CMAKE_SOURCE_DIR}/tests/stiff_partition.sh
+           $<TARGET_FILE:gempic_rz_gpuemu> $<TARGET_FILE:compare_columns> openmp)
+endif()
 
 # launch guard: more launcher tasks than MPI ranks (srun without PMI support) stops the run at once
 add_test(NAME launch_guard COMMAND sh ${CMAKE_SOURCE_DIR}/tests/launch_guard.sh $<TARGET_FILE:gempic_rz>)
