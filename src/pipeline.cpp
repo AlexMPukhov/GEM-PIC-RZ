@@ -933,6 +933,7 @@ void PipelineRun::step(Buffer& F) {
     for (const auto& e : S.born) S.freedCharge[ionizedIndex(e.sp)] += e.w;
     S.stream.insert(S.stream.end(), S.born.begin(), S.born.end());
     S.born.clear();
+    std::vector<Particle> pieces;  // of a split trapped particle (Simulation::trapToBeam)
     for (auto& p : S.stream) {
       if (p.status != 1) continue;
       Particle t = p;
