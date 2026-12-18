@@ -1035,17 +1035,15 @@ double Simulation::trapMaxCharge() const {
   const double qm = cfg.numerics.trap_max_charge;
   if (qm > 0.0) return qm;
   if (qm == 0.0) return 0.0;
-  // auto: the macroparticle charge loadFresh gives at r = 2 c/omega_p (reference density plasma.density, at most
-  // the plasma radius): no trapped piece is heavier than the plasma electrons of a bubble radius
+  // auto: the charge of a bulk plasma macroparticle (plasma.density, ppc_r x ppc_phi) at r = c/omega_p in a cell of
+  // the finest width grid.dr_min, 2 pi r dr_min Delta n0 / (ppc_r ppc_phi). On a uniform grid this is the plasma
+  // macroparticle at r = c/omega_p; on a stretched grid the electrons born where dr has grown (they form the bubble
+  // sheath when the fine region is narrower than the bubble) are cut down to that size.
   const auto& P = cfg.plasma;
   if (!P.present || !(P.n0 > 0.0)) return 0.0;
-  const double rRef = std::min(2.0 / std::sqrt(P.n0), 0.999 * std::min(P.r_max, g.rho[g.N]));
-  int i = int(std::upper_bound(g.rho.begin(), g.rho.begin() + g.N + 1, rRef) - g.rho.begin()) - 1;
-  i = std::max(0, std::min(i, g.N - 1));
-  const bool ax = (g.rho[i + 1] <= P.r_axis_refine);
-  const int npr = ax ? std::max(P.ppc_r, P.ppc_r_axis) : P.ppc_r;
-  const int nph = ax ? std::max(P.ppc_phi, P.ppc_phi_axis) : P.ppc_phi;
-  return PI * (g.rho[i + 1] * g.rho[i + 1] - g.rho[i] * g.rho[i]) * Delta * P.n0 / (npr * nph);
+  const double rRef = std::min(1.0 / std::sqrt(P.n0), std::min(P.r_max, g.rho[g.N]));
+  const double dr0 = cfg.grid.dr_min;  // finest radial cell (all grid types)
+  return 2.0 * PI * rRef * dr0 * Delta * P.n0 / (P.ppc_r * P.ppc_phi);
 }
 
 void Simulation::trapToBeam(const Particle& t, Currents& C, std::vector<Particle>& out) {

@@ -2494,10 +2494,13 @@ std::string Config::summary() const {
       line("trapped macroparticles heavier than %.4g pC join the beam list as up to %d pieces over their radial cell "
            "(numerics.trap_max_charge, trap_split_max)",
            units.codeToPC(numerics.trap_max_charge), numerics.trap_split_max);
-    else
-      line("trapped macroparticles heavier than a plasma macroparticle at r = 2 c/omega_p join the beam list as up "
-           "to %d pieces over their radial cell (numerics.trap_max_charge = auto, trap_split_max)",
-           numerics.trap_split_max);
+    else if (plasma.present && plasma.n0 > 0.0) {  // Simulation::trapMaxCharge at the first step
+      const double rRef = std::min(1.0 / std::sqrt(plasma.n0), std::min(plasma.r_max, grid.r_max));
+      const double q = 2.0 * PI * rRef * grid.dr_min * grid.stepAt(0.0) * plasma.n0 / (plasma.ppc_r * plasma.ppc_phi);
+      line("trapped macroparticles heavier than %.4g pC (a plasma macroparticle at r = c/omega_p in a cell dr_min) "
+           "join the beam list as up to %d pieces over their radial cell (numerics.trap_max_charge = auto, "
+           "trap_split_max)", units.codeToPC(q), numerics.trap_split_max);
+    }
   }
   if (numerics.ionized_source_weight)
     line("ionization electrons: stream deposit weighted with the atom density upstream, n(zmid - D)/n(zmid) "
