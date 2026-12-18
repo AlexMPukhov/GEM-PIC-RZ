@@ -9,8 +9,7 @@ documentation is `README.md`. Moved here from `CLAUDE.md` on 2026-12-10, text un
   not merged.
 - Multi-GPU, step 5e: device-resident beam list (bookkeeping on the device) and CUDA-aware MPI; waiting for the
   round-2 profiles from JUPITER (Thomas Wilson).
-- `numerics.beam_consistent` in the MPI pipeline (needs c1b at half-cell b and the flux across block edges);
-  team-parallel band solves on the GPU for the dielectric and `plasma.smooth_length` (theta_stiff: done, 2026-12-18).
+- `numerics.beam_consistent` in the MPI pipeline (needs c1b at half-cell b and the flux across block edges).
 - Metal wall: varying radius together with `theta_stiff`.
 - Chained runs: import of protons / ions from openPMD files (ask Alexander first); a matched lattice for the FEL
   stage of the example.
@@ -98,7 +97,13 @@ documentation is `README.md`. Moved here from `CLAUDE.md` on 2026-12-10, text un
   banded-LU solves, 2 busy threads per slice). Fix: with numerics.tridiag = partition the S solves use the partition
   method (TriV) and the pentadiagonal matrix is factored as al2 (Lap - lambda_+)(Lap - lambda_-) (TriVC, complex
   partition data; FieldSolver::Stiff al1, al2). 5.96 -> 1.15 s/step (theta_stiff = 0: 0.78 s/step); serial and CPU-thread
-  paths unchanged. Remaining leader-sequential band solves: dielectric, plasma.smooth_length (filterTeam).
+  paths unchanged.
+- **Dielectric and source filters on the GPU** (same branch, 2026-12-18; docs/gpu.md section 7, ctest
+  band_partition_*): the pentadiagonal solves of the dielectric slice matrices and of the vector filter of
+  plasma.smooth_length / numerics.beam_smooth_length are cut into 2x2 complex blocks (block-tridiagonal, matrix rebuilt
+  from the Banded5 factors on the host, BlkV) and solved by the block partition method on all threads; the scalar
+  filter (j_z, densities) by the partition method. Found on the way: a host-only helper called in a device lambda
+  (nvcc warning 20011) gave a wrong scratch pointer and no smoothing at all on the GPU; that warning is now an error.
 - **Metal wall** (branch `metal-wall`; block `wall`, README "Metal walls", ctest wall_*): perfectly conducting
   wall r = r_w(z) inside the grid (FieldSolver::setWall: last face K, ghost centre of E_z at r_w, zero B_z flux,
   fields outside zero; absorber off). Sloped wall: E_z = -r_w' E_r at the wall (kept in e[K]); widening wall: the

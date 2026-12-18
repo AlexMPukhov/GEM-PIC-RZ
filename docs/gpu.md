@@ -151,3 +151,21 @@ Example: chained LWFA stage (laser from a file, two file bunches of 56k and 72k 
 
 The rest of the step (push and deposit 0.36 s, slice preparation and backup 0.1 s per step) does not depend on
 `theta_stiff`; `beam_consistent` and the bunches cost less than 0.03 s per step.
+
+The same holds for the other pentadiagonal solves of the march: the dielectric slice matrices and the vector filter of
+`plasma.smooth_length` / `numerics.beam_smooth_length` (j_r, j_φ coupled). With `numerics.tridiag = partition` the
+matrix is rebuilt on the host from its banded LU factors, cut into 2 × 2 complex blocks (unknowns 2I, 2I + 1; one
+identity row pads an odd count) and solved by the block version of the partition method (left multiplication by the
+block inverses; same code as the scalar one, `partSolveTeam` with `M2` / `V2`). The scalar filter (j_z and the m = 0
+densities) uses the scalar partition method. ctest `band_partition_*` compares each against the serial banded LU
+(1e-6). Timings (`GEMPIC_PROFILE`, RTX 5090):
+
+| case | before | partition solves |
+|---|---|---|
+| `plasma.smooth_length` (tests/regression.deck, 400 k0⁻¹): push + deposit incl. filter / total | 9.84 / 12.07 s | 3.24 / 5.50 s |
+| `numerics.beam_smooth_length` (same deck): total | 8.14 s | 4.86 s |
+| dielectric-lined tube (tests/dielectric_dwa.deck, m = 0, 1, 0.5 mm): field solve / total | 101.5 / 112.1 s | 30.3 / 41.0 s |
+
+Pitfall found on the way: a host-only function called inside a `GEM_LAMBDA` compiles with a mere warning (nvcc
+#20011) and gives a wrong value on the device (here a scratch offset: no smoothing at all on the GPU, the CPU and
+the GPU emulation were right). The CUDA build now treats #20011 as an error.

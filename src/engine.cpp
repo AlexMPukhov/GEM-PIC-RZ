@@ -17,6 +17,8 @@
 #include "bloch.hpp"
 
 #include <algorithm>
+#include <array>
+#include <complex>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -140,6 +142,25 @@ struct TriVC {
   int i0, n, P, L;
   const cplx *a, *r, *fc, *qa, *qc, *cs, *al, *ga, *fbi;
 };
+// pentadiagonal systems (dielectric slice matrices, the vector source filter) as block-tridiagonal ones with 2x2
+// complex blocks: unknowns (x_2I, x_2I+1) form block I (padded with an identity row to an even count). M2: a block
+// (row-major), V2: a pair of unknowns (two consecutive entries of a cplx array). BlkV: partition data of the blocks.
+struct M2 {
+  cplx a, b, c, d;
+};
+struct V2 {
+  cplx x, y;
+};
+GEM_HD inline V2 operator+(const V2& p, const V2& q) { return V2{p.x + q.x, p.y + q.y}; }
+GEM_HD inline V2 operator-(const V2& p, const V2& q) { return V2{p.x - q.x, p.y - q.y}; }
+// coefficient times unknown: real, complex or 2x2 block
+GEM_HD inline cplx mulc(double s, const cplx& v) { return s * v; }
+GEM_HD inline cplx mulc(const cplx& s, const cplx& v) { return s * v; }
+GEM_HD inline V2 mulc(const M2& m, const V2& v) { return V2{m.a * v.x + m.b * v.y, m.c * v.x + m.d * v.y}; }
+struct BlkV {
+  int i0, n, P, L;
+  const M2 *a, *r, *fc, *qa, *qc, *cs, *al, *ga, *fbi;
+};
 
 // numerics.theta_stiff (FieldSolver::thetaStiff), per matrix class and mode T: a = c h Delta, the LU factors of the
 // pentadiagonal implicit matrices (5 N per T, Banded5 layout) and the Thomas factors of S = 1 - a Lap (N per T);
@@ -168,6 +189,8 @@ struct DielV {
   const double *chiC1, *chiF1, *chiC0, *chiF0;
   const cplx* band;
   cplx *J0r, *J0p, *J1r, *J1p;
+  int part;         // 1: the slice matrices by the block partition method (numerics.tridiag = partition)
+  const BlkV* bb;   // per class and mode
 };
 
 // bound electrons (BoundMedium, bound.hpp): the medium of the march on the device. Nodes j = i n_phi + k (centres
@@ -735,16 +758,17 @@ GEM_HD inline void thomas(const TriV& T, const cplx* rhs, cplx* x, cplx* dp) {
 // Tridiagonal solve by the whole team: Thomas by the leader (P = 0) or the partition method (rows of a
 // chunk eliminated by one thread each, the reduced system of 2P chunk-end unknowns by PCR over the team).
 // The result does not depend on the team size. qd: n entries, u, v: 2P entries (scratch). Ends with a barrier.
-// partSolveTeam: the partition branch alone, for real (TriV) or complex (TriVC) coefficients.
-template <class TV>
-GEM_HD inline void partSolveTeam(const Team& t, const TV& T, const cplx* rhs, cplx* x, cplx* qd, cplx* u, cplx* v) {
+// partSolveTeam: the partition branch alone, for real (TriV), complex (TriVC) or 2x2-block (BlkV) coefficients;
+// Vec = cplx, or V2 for blocks. rhs and x may be the same array (rhs is read only before the first barrier).
+template <class TV, class Vec>
+GEM_HD inline void partSolveTeam(const Team& t, const TV& T, const Vec* rhs, Vec* x, Vec* qd, Vec* u, Vec* v) {
   const int P = T.P, R = 2 * T.P, n = T.n, i0 = T.i0;
   par::teamFor(t, P, [&](int k) {
     const int s = int((long)k * n / P), e = int((long)(k + 1) * n / P);
-    qd[s + 1] = rhs[i0 + s + 1] * T.r[s + 1];
-    for (int i = s + 2; i < e; ++i) qd[i] = (rhs[i0 + i] - T.a[i] * qd[i - 1]) * T.r[i];
-    for (int i = e - 3; i > s; --i) qd[i] = qd[i] - T.fc[i] * qd[i + 1];
-    u[2 * k] = rhs[i0 + s] - T.cs[k] * qd[s + 1];
+    qd[s + 1] = mulc(T.r[s + 1], rhs[i0 + s + 1]);
+    for (int i = s + 2; i < e; ++i) qd[i] = mulc(T.r[i], rhs[i0 + i] - mulc(T.a[i], qd[i - 1]));
+    for (int i = e - 3; i > s; --i) qd[i] = qd[i] - mulc(T.fc[i], qd[i + 1]);
+    u[2 * k] = rhs[i0 + s] - mulc(T.cs[k], qd[s + 1]);
     u[2 * k + 1] = qd[e - 1];
   });
   t.barrier();
@@ -752,20 +776,20 @@ GEM_HD inline void partSolveTeam(const Team& t, const TV& T, const cplx* rhs, cp
   for (int st = 1; st < R; st *= 2, ++l) {
     const auto *al = T.al + size_t(l) * R, *ga = T.ga + size_t(l) * R;
     par::teamFor(t, R, [&](int i) {
-      cplx w = u[i];
-      if (i - st >= 0) w = w + al[i] * u[i - st];
-      if (i + st < R) w = w + ga[i] * u[i + st];
+      Vec w = u[i];
+      if (i - st >= 0) w = w + mulc(al[i], u[i - st]);
+      if (i + st < R) w = w + mulc(ga[i], u[i + st]);
       v[i] = w;
     });
     t.barrier();
-    cplx* tmp = u; u = v; v = tmp;
+    Vec* tmp = u; u = v; v = tmp;
   }
   par::teamFor(t, P, [&](int k) {
     const int s = int((long)k * n / P), e = int((long)(k + 1) * n / P);
-    const cplx xs = u[2 * k] * T.fbi[2 * k], xe = u[2 * k + 1] * T.fbi[2 * k + 1];
+    const Vec xs = mulc(T.fbi[2 * k], u[2 * k]), xe = mulc(T.fbi[2 * k + 1], u[2 * k + 1]);
     x[i0 + s] = xs;
     x[i0 + e - 1] = xe;
-    for (int i = s + 1; i < e - 1; ++i) x[i0 + i] = qd[i] - T.qa[i] * xs - T.qc[i] * xe;
+    for (int i = s + 1; i < e - 1; ++i) x[i0 + i] = qd[i] - mulc(T.qa[i], xs) - mulc(T.qc[i], xe);
   });
   t.barrier();
 }
@@ -848,6 +872,9 @@ struct FiltV {
   int on, N;
   const cplx* band;   // per mode 5 (2N+1): LU of 1 - a^2 Lap_vec, offsets -2..+2 per row (1/diagonal)
   const double *sa, *scp, *sden;  // per mode N: Thomas factors of 1 - a^2 Lap_m
+  int part;         // 1: partition method on all threads of the team (numerics.tridiag = partition)
+  const BlkV* vb;   // per mode: the vector filter (blocks)
+  const TriV* sv;   // per mode: the scalar filter
 };
 
 GEM_HD inline void filterScalarDev(const FiltV& F, int m, cplx* f, cplx* w) {
@@ -859,7 +886,43 @@ GEM_HD inline void filterScalarDev(const FiltV& F, int m, cplx* f, cplx* w) {
   for (int i = N - 2; i >= 0; --i) f[i] = w[i] - cp[i] * f[i + 1];
 }
 
-// smooth the streaming currents of half-cell n, mode m (leader of one team; Simulation::smoothStream)
+// scratch of filterTeam per team (cplx entries)
+GEM_HD inline size_t filtScratchSize(int N) { return 10 * (size_t(N) + 1); }
+
+// the same filter on all threads of the team (F.part: block partition method for the vector filter, partition
+// method for the scalar one); x: filtScratchSize entries
+GEM_HD inline void filterTeamPart(const Team& t, const FiltV& F, int m, int n, const CurrV& c, cplx* x) {
+  const int N = F.N, L = N + 1;
+  cplx *xv = x, *qv = x + 2 * L, *uv = x + 4 * L, *vv = x + 5 * L;  // vector: 2L entries, blocks
+  cplx *y = x + 6 * L, *qd = x + 7 * L, *u = x + 8 * L, *v = x + 9 * L;
+  par::teamFor(t, 2 * L, [&](int k) {
+    const int i = k / 2;
+    xv[k] = (k & 1) ? (i < N ? c.jp[c.c(m, n, i)] : cplx()) : c.jr[c.f(m, n, i)];
+  });
+  t.barrier();
+  partSolveTeam(t, F.vb[m], reinterpret_cast<const V2*>(xv), reinterpret_cast<V2*>(xv), reinterpret_cast<V2*>(qv),
+                reinterpret_cast<V2*>(uv), reinterpret_cast<V2*>(vv));
+  par::teamFor(t, N, [&](int i) {
+    c.jr[c.f(m, n, i + 1)] = xv[2 * (i + 1)];
+    c.jp[c.c(m, n, i)] = xv[2 * i + 1];
+  });
+  par::teamFor(t, N, [&](int i) { y[i] = c.jz[c.c(m, n, i)]; });
+  t.barrier();
+  partSolveTeam(t, F.sv[m], y, y, qd, u, v);
+  par::teamFor(t, N, [&](int i) { c.jz[c.c(m, n, i)] = y[i]; });
+  if (m == 0)
+    for (int k = 0; k < 2; ++k) {
+      double* d = (k == 0 ? c.rho : c.rhoi) + c.d(n, 0);
+      t.barrier();
+      par::teamFor(t, N, [&](int i) { y[i] = cplx(d[i]); });
+      t.barrier();
+      partSolveTeam(t, F.sv[0], y, y, qd, u, v);
+      par::teamFor(t, N, [&](int i) { d[i] = y[i].re; });
+    }
+}
+
+// smooth the streaming currents of half-cell n, mode m (leader of one team; Simulation::smoothStream); with F.part
+// launchFilter runs filterTeamPart instead
 GEM_HD inline void filterTeam(const Team& t, const FiltV& F, int m, int n, const CurrV& c, cplx* x) {
   if (!t.leader()) return;
   const int N = F.N, nb = 2 * N + 1;
@@ -888,6 +951,18 @@ GEM_HD inline void filterTeam(const Team& t, const FiltV& F, int m, int n, const
       filterScalarDev(F, 0, y, w);
       for (int i = 0; i < N; ++i) d[i] = y[i].re;
     }
+}
+
+// one team per mode: filterTeamPart (F.part) or filterTeam, each in a kernel of its own (see filterTeam)
+inline void launchFilter(int M, int N, const FiltV& F, int n, const CurrV& c, cplx* fs) {
+  if (F.part)
+    par::teams(M + 1, GEM_LAMBDA(const Team& t) {
+      filterTeamPart(t, F, t.league, n, c, fs + size_t(t.league) * filtScratchSize(N));
+    });
+  else
+    par::teams(M + 1, GEM_LAMBDA(const Team& t) {
+      filterTeam(t, F, t.league, n, c, fs + size_t(t.league) * filtScratchSize(N));
+    });
 }
 
 // (FieldSolver::solveSlice for mode m, slice n, with the current sums of
@@ -1157,8 +1232,16 @@ GEM_HD inline void solveSliceTeam(const Team& t, const Params& P, int m, int n, 
                                  : cplx();
     });
     t.barrier();
-    if (t.leader()) band5Dev(Dv.band + size_t(T) * 5 * (2 * N + 1), 2 * N + 1, xs);
-    t.barrier();
+    if (Dv.part) {  // block partition method on all threads (xs[2N+1]: the padding row, identity)
+      if (t.leader()) xs[2 * N + 1] = cplx();
+      t.barrier();
+      V2* xv = reinterpret_cast<V2*>(xs);
+      partSolveTeam(t, Dv.bb[T], xv, xv, reinterpret_cast<V2*>(scratch + 15 * L), reinterpret_cast<V2*>(scratch + 17 * L),
+                    reinterpret_cast<V2*>(scratch + 18 * L));  // (theta_stiff arrays 15..18: free with a dielectric)
+    } else {
+      if (t.leader()) band5Dev(Dv.band + size_t(T) * 5 * (2 * N + 1), 2 * N + 1, xs);
+      t.barrier();
+    }
     par::teamFor(t, N + 1, [&](int i) { b[i] = xs[2 * i]; });
     par::teamFor(t, N, [&](int i) { e[i] = xs[2 * i + 1]; });
     t.barrier();
@@ -1385,7 +1468,7 @@ struct EngineState {
     for (int k = 0; k < P; ++k) {
       const int s = int((long)k * n / P), e = int((long)(k + 1) * n / P);
       Sc rr = 1.0 / b[s + 1];
-      r[s + 1] = rr; qa[s + 1] = a[s + 1] * rr; fc[s + 1] = c[s + 1] * rr;
+      r[s + 1] = rr; qa[s + 1] = rr * a[s + 1]; fc[s + 1] = rr * c[s + 1];  // (blocks: rr on the left)
       for (int i = s + 2; i < e; ++i) {
         rr = 1.0 / (b[i] - a[i] * fc[i - 1]);
         r[i] = rr;
@@ -1428,6 +1511,94 @@ struct EngineState {
   }
   static void partitionData(const Tridiag& T, int P, std::vector<double>& out, int& L) {
     partitionDataT<double>(T.n, T.a, T.b, T.cc, P, out, L);
+  }
+  // 2x2 complex block (row-major) for the block partition data of pentadiagonal systems
+  struct HM2 {
+    cd a, b, c, d;
+    HM2() : a(0.0), b(0.0), c(0.0), d(0.0) {}
+    explicit HM2(double s) : a(s), b(0.0), c(0.0), d(s) {}  // s times the identity
+    HM2(cd a_, cd b_, cd c_, cd d_) : a(a_), b(b_), c(c_), d(d_) {}
+    HM2 operator+(const HM2& q) const { return {a + q.a, b + q.b, c + q.c, d + q.d}; }
+    HM2 operator-(const HM2& q) const { return {a - q.a, b - q.b, c - q.c, d - q.d}; }
+    HM2 operator-() const { return {-a, -b, -c, -d}; }
+    HM2 operator*(const HM2& q) const {
+      return {a * q.a + b * q.c, a * q.b + b * q.d, c * q.a + d * q.c, c * q.b + d * q.d};
+    }
+    HM2& operator-=(const HM2& q) { return *this = *this - q; }
+    HM2 inv() const {
+      const cd det = a * d - b * c;
+      return {d / det, -b / det, -c / det, a / det};
+    }
+    friend HM2 operator/(double s, const HM2& q) {
+      const HM2 r = q.inv();
+      return {s * r.a, s * r.b, s * r.c, s * r.d};
+    }
+    friend HM2 operator/(const HM2& p, const HM2& q) { return p * q.inv(); }
+  };
+  // block partition data (layout: a [nb], then as partitionData) of a pentadiagonal matrix of n rows, given by its
+  // Banded5 LU factors (5 n entries: L at offsets -2, -1, 1/U(i,i), U at +1, +2): the matrix is rebuilt as L U,
+  // padded with an identity row to 2 nb rows and split into 2x2 blocks. Returns false if nb is too small.
+  static bool blockPartition(const std::complex<double>* LU, int n, std::vector<HM2>& out, int& nb, int& P, int& L) {
+    auto at = [&](int i, int k) { return LU[size_t(i) * 5 + size_t(k + 2)]; };
+    nb = (n + 1) / 2;
+    P = partChunks(nb);
+    if (P == 0) return false;
+    auto A = [&](int i, int j) -> cd {  // entry of L U, identity beyond row n-1
+      if (i >= n || j >= n) return (i == j) ? cd(1.0) : cd(0.0);
+      if (j < 0 || j < i - 2 || j > i + 2) return cd(0.0);
+      cd s(0.0);
+      for (int q = std::max(std::max(i, j) - 2, 0); q <= std::min(i, j); ++q) {
+        const cd l = (q == i) ? cd(1.0) : at(i, q - i);
+        const cd u = (q == j) ? 1.0 / at(q, 0) : at(q, j - q);
+        s += l * u;
+      }
+      return s;
+    };
+    std::vector<HM2> a(nb), b(nb), c(nb);
+    for (int I = 0; I < nb; ++I)
+      for (int dJ = -1; dJ <= 1; ++dJ) {
+        const int J = I + dJ;
+        if (J < 0 || J >= nb) continue;
+        const HM2 m(A(2 * I, 2 * J), A(2 * I, 2 * J + 1), A(2 * I + 1, 2 * J), A(2 * I + 1, 2 * J + 1));
+        (dJ < 0 ? a : dJ == 0 ? b : c)[I] = m;
+      }
+    out.insert(out.end(), a.begin(), a.end());
+    partitionDataT<HM2>(nb, a, b, c, P, out, L);
+    return true;
+  }
+  // device views of block partition data (hd: all matrices, lay: nb, P, L, offset per matrix)
+  static std::vector<dev::BlkV> blockViews(const dev::M2* base, const std::vector<std::array<size_t, 4>>& lay) {
+    std::vector<dev::BlkV> v;
+    for (const auto& y : lay) {
+      const int n = int(y[0]), P = int(y[1]), L = int(y[2]), R = 2 * P;
+      const dev::M2* p = base + y[3];
+      dev::BlkV b{0, n, P, L, p, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+      p += n;
+      b.r = p; b.fc = p + n; b.qa = p + 2 * size_t(n); b.qc = p + 3 * size_t(n); b.cs = p + 4 * size_t(n);
+      b.al = b.cs + P; b.ga = b.al + size_t(L) * R; b.fbi = b.ga + size_t(L) * R;
+      v.push_back(b);
+    }
+    return v;
+  }
+  // build the block partition data of the Banded5 factor sets (each 5 n entries) into store / views
+  bool uploadBlocks(const std::vector<const std::complex<double>*>& LUs, int n, par::Array<dev::M2>& store,
+                    par::Array<dev::BlkV>& views) {
+    std::vector<HM2> hd;
+    std::vector<std::array<size_t, 4>> lay;
+    for (const auto* LU : LUs) {
+      const size_t off = hd.size();
+      int nb = 0, P = 0, L = 0;
+      if (!blockPartition(LU, n, hd, nb, P, L)) return false;
+      lay.push_back({size_t(nb), size_t(P), size_t(L), off});
+    }
+    std::vector<dev::M2> dv(hd.size());
+    for (size_t i = 0; i < hd.size(); ++i)
+      dv[i] = dev::M2{cplx(hd[i].a.real(), hd[i].a.imag()), cplx(hd[i].b.real(), hd[i].b.imag()),
+                      cplx(hd[i].c.real(), hd[i].c.imag()), cplx(hd[i].d.real(), hd[i].d.imag())};
+    store.assign(dv.data(), dv.size());
+    const std::vector<dev::BlkV> v = blockViews(store.data(), lay);
+    views.assign(v.data(), v.size());
+    return true;
   }
   void uploadMatrices(const FieldSolver& fs, int M) {
     std::vector<double> td, pd;
@@ -1668,7 +1839,7 @@ struct EngineState {
   int dielVersion = -1;
   void uploadDiel(const FieldSolver& fs, int M) {
     if (!fs.dielectric()) { P.diel = dev::DielV{0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
-                                                nullptr, nullptr}; return; }
+                                                nullptr, nullptr, 0, nullptr}; return; }
     const int N = fs.N;
     std::vector<double> chi;
     for (const auto* v : {&fs.dChiC1, &fs.dChiF1, &fs.dChiC0, &fs.dChiF0}) chi.insert(chi.end(), v->begin(), v->end());
@@ -1680,6 +1851,12 @@ struct EngineState {
         for (const cd& a : B.A) band.push_back(cplx(a.real(), a.imag()));
       if (dielBand.capacity() != band.size()) dielBand.assign(band.data(), band.size());
       else par::upload(dielBand.data(), band.data(), band.size());
+      dielPart = false;  // numerics.tridiag = partition: block partition data of the slice matrices
+      if (usePartition) {
+        std::vector<const std::complex<double>*> lus;
+        for (const Banded5& B : fs.Bd) lus.push_back(B.A.data());
+        dielPart = uploadBlocks(lus, 2 * N + 1, dielBlk, dielBlkV);
+      }
       dielVersion = fs.version();
     }
     const size_t npf = size_t(M + 1) * (N + 1), npc = size_t(M + 1) * N;
@@ -1687,8 +1864,53 @@ struct EngineState {
     const double* c = dielChi.data();
     cplx* J = dielJ.data();
     P.diel = dev::DielV{1, c, c + N, c + 2 * N + 1, c + 3 * N + 1, dielBand.data(),
-                        J, J + 2 * npf, J + 2 * npf + 2 * npc, J + 4 * npf + 2 * npc};
+                        J, J + 2 * npf, J + 2 * npf + 2 * npc, J + 4 * npf + 2 * npc, dielPart ? 1 : 0,
+                        dielPart ? dielBlkV.data() : nullptr};
   }
+  // numerics.tridiag = partition: partition data of a source filter (vector filter as 2x2 blocks, scalar filter as
+  // TriV), per mode; sets fv.part when every mode has enough rows
+  struct FiltPart {
+    par::Array<dev::M2> blk;
+    par::Array<dev::BlkV> bv;
+    par::Array<double> sd;
+    par::Array<dev::TriV> tv;
+  };
+  FiltPart filtPart, bfiltPart;
+  void filterPartition(const SourceFilter& sf, int M, int N, dev::FiltV& fv, FiltPart& fp) {
+    std::vector<const std::complex<double>*> lus;
+    for (const Banded5& B : sf.vectorFactors()) lus.push_back(B.A.data());
+    if (partChunks(N) == 0 || !uploadBlocks(lus, 2 * N + 1, fp.blk, fp.bv)) return;
+    std::vector<double> sd;
+    std::vector<std::array<int, 3>> lay;  // P, L, offset
+    for (int m = 0; m <= M; ++m) {
+      Tridiag T;
+      T.i0 = 0; T.n = N;
+      T.a = sf.scalarMatrix(0)[m]; T.b = sf.scalarMatrix(1)[m]; T.cc = sf.scalarMatrix(2)[m];
+      const int off = int(sd.size()), P = partChunks(N);
+      int L = 0;
+      sd.insert(sd.end(), T.a.begin(), T.a.end());
+      partitionData(T, P, sd, L);
+      lay.push_back({P, L, off});
+    }
+    fp.sd.assign(sd.data(), sd.size());
+    std::vector<dev::TriV> tv;
+    for (const auto& y : lay) {
+      const int P = y[0], L = y[1], R = 2 * P, n = N;
+      const double* p = fp.sd.data() + y[2];
+      dev::TriV v{0, n, p, nullptr, nullptr, P, L, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+      p += n;
+      v.r = p; v.fc = p + n; v.qa = p + 2 * size_t(n); v.qc = p + 3 * size_t(n); v.cs = p + 4 * size_t(n);
+      v.al = v.cs + P; v.ga = v.al + size_t(L) * R; v.fbi = v.ga + size_t(L) * R;
+      tv.push_back(v);
+    }
+    fp.tv.assign(tv.data(), tv.size());
+    fv.part = 1;
+    fv.vb = fp.bv.data();
+    fv.sv = fp.tv.data();
+  }
+  bool dielPart = false;
+  par::Array<dev::M2> dielBlk;
+  par::Array<dev::BlkV> dielBlkV;
   dev::Params P{};
   // fields and currents: index 0/1 swap every step
   dev::FieldStore F[2];
@@ -1700,11 +1922,11 @@ struct EngineState {
   // plasma.smooth_length
   par::Array<cplx> filtBand, filtScratch;
   par::Array<double> filtS;
-  dev::FiltV filt{0, 0, nullptr, nullptr, nullptr, nullptr};
+  dev::FiltV filt{0, 0, nullptr, nullptr, nullptr, nullptr, 0, nullptr, nullptr};
   // numerics.beam_smooth_length (radial smoothing of the beam current)
   par::Array<cplx> bfiltBand, bfiltScratch;
   par::Array<double> bfiltS;
-  dev::FiltV bfilt{0, 0, nullptr, nullptr, nullptr, nullptr};
+  dev::FiltV bfilt{0, 0, nullptr, nullptr, nullptr, nullptr, 0, nullptr, nullptr};
   std::vector<dev::CurrStore> local;  // CPU: per-thread currents of one half-cell
   // particles
   par::Array<Particle> stream, backup, born, beam, beamTmp, pnext, pprev;
@@ -1908,8 +2130,10 @@ Engine::Engine(Simulation& s) : sim(s), st((par::initDevice(), new EngineState))
       }
     E.filtS.assign(sv.data(), sv.size());
     const size_t ns = size_t(M + 1) * N;
-    E.filt = dev::FiltV{1, N, E.filtBand.data(), E.filtS.data(), E.filtS.data() + ns, E.filtS.data() + 2 * ns};
-    E.filtScratch.clear(size_t(M + 1) * (4 * size_t(N) + 1));
+    E.filt = dev::FiltV{1, N, E.filtBand.data(), E.filtS.data(), E.filtS.data() + ns, E.filtS.data() + 2 * ns,
+                        0, nullptr, nullptr};
+    if (E.usePartition) E.filterPartition(sim.sfilter, M, N, E.filt, E.filtPart);
+    E.filtScratch.clear(size_t(M + 1) * dev::filtScratchSize(N));
   }
   if (sim.bfilter.on()) {  // factors of the beam-current filter
     std::vector<cplx> band;
@@ -1924,8 +2148,10 @@ Engine::Engine(Simulation& s) : sim(s), st((par::initDevice(), new EngineState))
       }
     E.bfiltS.assign(sv.data(), sv.size());
     const size_t ns = size_t(M + 1) * N;
-    E.bfilt = dev::FiltV{1, N, E.bfiltBand.data(), E.bfiltS.data(), E.bfiltS.data() + ns, E.bfiltS.data() + 2 * ns};
-    E.bfiltScratch.clear(size_t(M + 1) * (4 * size_t(N) + 1));
+    E.bfilt = dev::FiltV{1, N, E.bfiltBand.data(), E.bfiltS.data(), E.bfiltS.data() + ns, E.bfiltS.data() + 2 * ns,
+                         0, nullptr, nullptr};
+    if (E.usePartition) E.filterPartition(sim.bfilter, M, N, E.bfilt, E.bfiltPart);
+    E.bfiltScratch.clear(size_t(M + 1) * dev::filtScratchSize(N));
   }
 #if !defined(GEM_BACKEND_CUDA) && !defined(GEM_EMULATE_GPU)
 #if defined(_OPENMP)
@@ -1988,9 +2214,7 @@ void Engine::step() {
     const dev::FiltV BV = E.bfilt;
     cplx* fs = E.bfiltScratch.data();
     for (int n = cv.k0; n < cv.k0 + cv.nk; ++n)
-      par::teams(M + 1, GEM_LAMBDA(const Team& t) {
-        filterTeam(t, BV, t.league, n, cv, fs + size_t(t.league) * (4 * size_t(N) + 1));
-      });
+      dev::launchFilter(M, N, BV, n, cv, fs);
   };
   auto smoothBeam = [&]() { smoothCurrent(c1b); };
   E.Cb[inew].zero();
@@ -2474,9 +2698,7 @@ void Engine::march(const MarchSpec& ms) {
       if (E.filt.on) {  // plasma.smooth_length: one team per mode
         const dev::FiltV FV = E.filt;
         cplx* fs = E.filtScratch.data();
-        par::teams(M + 1, GEM_LAMBDA(const Team& t) {
-          filterTeam(t, FV, t.league, n, c1s, fs + size_t(t.league) * (4 * size_t(N) + 1));
-        });
+        dev::launchFilter(M, N, FV, n, c1s, fs);
       }
       // numerics.predictor = zeta (Simulation::march): j^1 of half-cell n-1 = j^0 + the change extrapolated from n, n+1
       // (half-cell n + 1 above an MPI block: the change sent by the front rank)

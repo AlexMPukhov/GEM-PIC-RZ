@@ -122,7 +122,8 @@ endfunction()
 gempic_use_mpi(gemcore)
 if(GEMPIC_CUDA)
   target_compile_definitions(gemcore PUBLIC GEMPIC_HAVE_CUDA)
-  target_compile_options(gemcore PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--extended-lambda --expt-relaxed-constexpr>)
+  target_compile_options(gemcore PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--extended-lambda --expt-relaxed-constexpr
+                         --diag-error=20011>)  # a host function called in device code: error, not a warning
 elseif(GEMPIC_OPENMP)
   find_package(OpenMP)
   if(OpenMP_CXX_FOUND)
@@ -204,6 +205,18 @@ foreach(b IN LISTS GEMPIC_TEST_BACKENDS)
 endforeach()
 if(TARGET gempic_rz_gpuemu)
   add_test(NAME stiff_partition_gpu_emulation COMMAND sh ${CMAKE_SOURCE_DIR}/tests/stiff_partition.sh
+           $<TARGET_FILE:gempic_rz_gpuemu> $<TARGET_FILE:compare_columns> openmp)
+endif()
+# pentadiagonal solves (plasma.smooth_length, numerics.beam_smooth_length, dielectric) by the block partition method
+# against the serial banded LU
+foreach(b IN LISTS GEMPIC_TEST_BACKENDS)
+  if(NOT b STREQUAL "serial")
+    add_test(NAME band_partition_${b} COMMAND sh ${CMAKE_SOURCE_DIR}/tests/band_partition.sh
+             $<TARGET_FILE:gempic_rz> $<TARGET_FILE:compare_columns> ${b})
+  endif()
+endforeach()
+if(TARGET gempic_rz_gpuemu)
+  add_test(NAME band_partition_gpu_emulation COMMAND sh ${CMAKE_SOURCE_DIR}/tests/band_partition.sh
            $<TARGET_FILE:gempic_rz_gpuemu> $<TARGET_FILE:compare_columns> openmp)
 endif()
 
