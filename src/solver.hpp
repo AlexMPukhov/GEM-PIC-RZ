@@ -146,6 +146,7 @@ class FieldSolver {
   std::vector<Tridiag> Lc, Lf;
   struct Stiff {
     double a = 0.0;
+    double al1 = 0.0, al2 = 0.0;  // the implicit matrix 16 - al1 Lap + al2 Lap^2 (factored by the parallel engine)
     Banded5 Bc, Bf;
     Tridiag Sc, Sf;
   };

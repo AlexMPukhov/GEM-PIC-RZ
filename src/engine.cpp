@@ -135,16 +135,28 @@ struct TriV {
   int P, L;
   const double *r, *fc, *qa, *qc, *cs, *al, *ga, *fbi;
 };
+// the same partition data for a tridiagonal matrix with complex coefficients (always P > 0; a: sub-diagonal)
+struct TriVC {
+  int i0, n, P, L;
+  const cplx *a, *r, *fc, *qa, *qc, *cs, *al, *ga, *fbi;
+};
 
 // numerics.theta_stiff (FieldSolver::thetaStiff), per matrix class and mode T: a = c h Delta, the LU factors of the
 // pentadiagonal implicit matrices (5 N per T, Banded5 layout) and the Thomas factors of S = 1 - a Lap (N per T);
 // per mode the radial Laplacians (sub, diagonal, super; N per mode). Centres: rows 0..N-1; faces: rows i0..N-1.
+// part = 1 (partition method, numerics.tridiag): the solves run on all threads of the team, with S as TriV
+// (sT[2 T + k], k = 0 centres, 1 faces) and the pentadiagonal matrix as the product of two tridiagonal ones,
+// 16 - al1 Lap + al2 Lap^2 = al2 (Lap - lambda_+) (Lap - lambda_-), complex shifts in general
+// (fT[4 T + 2 k + j]: j = 0 the factor al2 (Lap - lambda_+), j = 1 Lap - lambda_-)
 struct StiffV {
   int on;
   const double* a;
   const cplx *bc, *bf;
   const double *sca, *sccp, *scden, *sfa, *sfcp, *sfden;
   const double *lca, *lcb, *lcc, *lfa, *lfb, *lfc;
+  int part;
+  const TriV* sT;
+  const TriVC* fT;
 };
 
 // dielectric (FieldSolver::setDielectric): chi of the levels s^1 and s^0 on the centres and faces, the LU factors of
@@ -723,12 +735,9 @@ GEM_HD inline void thomas(const TriV& T, const cplx* rhs, cplx* x, cplx* dp) {
 // Tridiagonal solve by the whole team: Thomas by the leader (P = 0) or the partition method (rows of a
 // chunk eliminated by one thread each, the reduced system of 2P chunk-end unknowns by PCR over the team).
 // The result does not depend on the team size. qd: n entries, u, v: 2P entries (scratch). Ends with a barrier.
-GEM_HD inline void triSolveTeam(const Team& t, const TriV& T, const cplx* rhs, cplx* x, cplx* qd, cplx* u, cplx* v) {
-  if (T.P == 0) {
-    if (t.leader()) thomas(T, rhs, x, qd);
-    t.barrier();
-    return;
-  }
+// partSolveTeam: the partition branch alone, for real (TriV) or complex (TriVC) coefficients.
+template <class TV>
+GEM_HD inline void partSolveTeam(const Team& t, const TV& T, const cplx* rhs, cplx* x, cplx* qd, cplx* u, cplx* v) {
   const int P = T.P, R = 2 * T.P, n = T.n, i0 = T.i0;
   par::teamFor(t, P, [&](int k) {
     const int s = int((long)k * n / P), e = int((long)(k + 1) * n / P);
@@ -741,7 +750,7 @@ GEM_HD inline void triSolveTeam(const Team& t, const TriV& T, const cplx* rhs, c
   t.barrier();
   int l = 0;
   for (int st = 1; st < R; st *= 2, ++l) {
-    const double *al = T.al + size_t(l) * R, *ga = T.ga + size_t(l) * R;
+    const auto *al = T.al + size_t(l) * R, *ga = T.ga + size_t(l) * R;
     par::teamFor(t, R, [&](int i) {
       cplx w = u[i];
       if (i - st >= 0) w = w + al[i] * u[i - st];
@@ -759,6 +768,14 @@ GEM_HD inline void triSolveTeam(const Team& t, const TriV& T, const cplx* rhs, c
     for (int i = s + 1; i < e - 1; ++i) x[i0 + i] = qd[i] - T.qa[i] * xs - T.qc[i] * xe;
   });
   t.barrier();
+}
+GEM_HD inline void triSolveTeam(const Team& t, const TriV& T, const cplx* rhs, cplx* x, cplx* qd, cplx* u, cplx* v) {
+  if (T.P == 0) {
+    if (t.leader()) thomas(T, rhs, x, qd);
+    t.barrier();
+    return;
+  }
+  partSolveTeam(t, T, rhs, x, qd, u, v);
 }
 
 constexpr int SOLVE_SCRATCH = 34;  // arrays of N+1 per mode (20; 14 more with a dielectric)
@@ -985,6 +1002,38 @@ GEM_HD inline void solveSliceTeam(const Team& t, const Params& P, int m, int n, 
     for (int r = 0; r < nr; ++r) x[i0 + r] = rhs[i0 + r] - S.a[T] * sx[i0 + r];
     band5Dev((faces ? S.bf : S.bc) + size_t(T) * 5 * N, nr, x + i0);
   };
+  // the same two operations on all threads of the team (S.part: partition method); each ends with a barrier.
+  // y = Lap x on the rows, as lapRowsDev (same order of the sums)
+  auto lapRow = [&](bool faces, int r, int nr, const cplx* x) -> cplx {
+    const size_t lm = size_t(m) * N;
+    const double *la = (faces ? S.lfa : S.lca) + lm, *lb = (faces ? S.lfb : S.lcb) + lm,
+                 *lc = (faces ? S.lfc : S.lcc) + lm;
+    const int i = (faces ? fi0 : 0) + r;
+    cplx s = lb[r] * x[i];
+    if (r > 0) s = s + la[r] * x[i - 1];
+    if (r + 1 < nr) s = s + lc[r] * x[i + 1];
+    return s;
+  };
+  auto thetaApplyTeam = [&](bool faces, bool one, const cplx* x, cplx* y) {
+    const int i0 = faces ? fi0 : 0, nr = faces ? fnr : N, len = faces ? N + 1 : N;
+    const double aT = S.a[T];
+    par::teamFor(t, nr, [&](int r) {
+      sx[i0 + r] = one ? (1.0 - P.theta) * x[i0 + r] : P.theta * x[i0 + r] - aT * lapRow(faces, r, nr, x);
+    });
+    par::teamFor(t, len, [&](int i) { y[i] = cplx(); });
+    t.barrier();
+    partSolveTeam(t, S.sT[2 * T + (faces ? 1 : 0)], sx, y, dp, pu, pv);
+  };
+  auto stiffSolveTeam = [&](bool faces, const cplx* rhs, cplx* x) {
+    const int i0 = faces ? fi0 : 0, nr = faces ? fnr : N;
+    const double aT = S.a[T];
+    cplx* tmp = scratch + 20 * L;  // (no dielectric with theta_stiff: arrays 20.. are free)
+    par::teamFor(t, nr, [&](int r) { sx[i0 + r] = rhs[i0 + r] - aT * lapRow(faces, r, nr, rhs); });
+    t.barrier();
+    const TriVC* F = S.fT + 4 * size_t(T) + 2 * (faces ? 1 : 0);
+    partSolveTeam(t, F[0], sx, tmp, dp, pu, pv);  // al2 (Lap - lambda_+) tmp = S rhs
+    partSolveTeam(t, F[1], tmp, x, dp, pu, pv);   // (Lap - lambda_-) x = tmp
+  };
 
   // discrete operators (FieldSolver::opG ... opCB), one entry each
   auto opG = [&](const cplx* x, int i) -> cplx {  // ghost at P.wR (c_N, or the wall: x[K] = E_z there)
@@ -1013,7 +1062,11 @@ GEM_HD inline void solveSliceTeam(const Team& t, const Params& P, int m, int n, 
   // known parts P (level s^0) and Q (from zeta_1); theta_stiff: with (1 - Theta) e0, (1 - Theta) b0
   const cplx *e0u = e0, *b0u = b0;
   double w0 = 1.0 - P.theta;
-  if (stiff) {
+  if (stiff && S.part) {
+    thetaApplyTeam(false, true, e0, e0t);
+    thetaApplyTeam(true, true, b0, b0t);
+    e0u = e0t; b0u = b0t; w0 = 1.0;
+  } else if (stiff) {
     if (t.leader()) {
       thetaApply(false, true, e0, e0t);
       thetaApply(true, true, b0, b0t);
@@ -1136,7 +1189,9 @@ GEM_HD inline void solveSliceTeam(const Team& t, const Params& P, int m, int n, 
   t.barrier();
   par::teamFor(t, N + 1, [&](int i) { b[i] = cplx(); });
   t.barrier();
-  if (stiff) {
+  if (stiff && S.part) {
+    stiffSolveTeam(true, rf, b);
+  } else if (stiff) {
     if (t.leader()) stiffSolve(true, rf, b);
     t.barrier();
   } else {
@@ -1157,7 +1212,9 @@ GEM_HD inline void solveSliceTeam(const Team& t, const Params& P, int m, int n, 
     if (t.leader()) rc[P.wK - 1] += P.wA[T] * ew;
     t.barrier();
   }
-  if (stiff) {
+  if (stiff && S.part) {
+    stiffSolveTeam(false, rc, e);
+  } else if (stiff) {
     if (t.leader()) stiffSolve(false, rc, e);
     t.barrier();
   } else {
@@ -1171,7 +1228,11 @@ GEM_HD inline void solveSliceTeam(const Team& t, const Params& P, int m, int n, 
   // explicit transverse update (theta_stiff: R with Theta e, Theta b)
   const cplx *eR = e, *bR = b;
   double w1 = P.theta;
-  if (stiff) {
+  if (stiff && S.part) {
+    thetaApplyTeam(false, false, e, et);
+    thetaApplyTeam(true, false, b, bt);
+    eR = et; bR = bt; w1 = 1.0;
+  } else if (stiff) {
     if (t.leader()) {
       thetaApply(false, false, e, et);
       thetaApply(true, false, b, bt);
@@ -1312,48 +1373,51 @@ struct EngineState {
   // number of chunks of the partition method for n rows (0: Thomas); depends on n only, so the result does
   // not depend on the team size; chunks of >= 8 rows
   static int partChunks(int n) { return n < 16 ? 0 : std::min(128, n / 8); }
-  // partition data of one matrix (layout: r, fc, qa, qc [n each], cs [P], al, ga [L * 2P each], fbi [2P])
-  static void partitionData(const Tridiag& T, int P, std::vector<double>& out, int& L) {
-    const int n = T.n, R = 2 * P;
-    const std::vector<double>&a = T.a, &b = T.b, &c = T.cc;
-    std::vector<double> r(n, 0.0), fc(n, 0.0), qa(n, 0.0), qc(n, 0.0), cs(P, 0.0);
-    std::vector<double> ra(R), rb(R), rc(R);
+  // partition data of one matrix (layout: r, fc, qa, qc [n each], cs [P], al, ga [L * 2P each], fbi [2P]);
+  // Sc = double (TriV) or std::complex<double> (TriVC: the sub-diagonal a [n] comes first, written by the caller)
+  template <class Sc>
+  static void partitionDataT(int n, const std::vector<Sc>& a, const std::vector<Sc>& b, const std::vector<Sc>& c, int P,
+                             std::vector<Sc>& out, int& L) {
+    const int R = 2 * P;
+    const Sc zero(0.0);
+    std::vector<Sc> r(n, zero), fc(n, zero), qa(n, zero), qc(n, zero), cs(P, zero);
+    std::vector<Sc> ra(R), rb(R), rc(R);
     for (int k = 0; k < P; ++k) {
       const int s = int((long)k * n / P), e = int((long)(k + 1) * n / P);
-      double rr = 1.0 / b[s + 1];
+      Sc rr = 1.0 / b[s + 1];
       r[s + 1] = rr; qa[s + 1] = a[s + 1] * rr; fc[s + 1] = c[s + 1] * rr;
       for (int i = s + 2; i < e; ++i) {
         rr = 1.0 / (b[i] - a[i] * fc[i - 1]);
         r[i] = rr;
         qa[i] = -rr * a[i] * qa[i - 1];
-        fc[i] = rr * (i == n - 1 ? 0.0 : c[i]);
+        fc[i] = rr * (i == n - 1 ? zero : c[i]);
       }
       for (int i = s + 1; i < e; ++i) qc[i] = fc[i];
       for (int i = e - 3; i > s; --i) {
-        const double cn = qc[i];
+        const Sc cn = qc[i];
         qa[i] -= cn * qa[i + 1];
         qc[i] = -cn * qc[i + 1];
       }
       cs[k] = c[s];
-      ra[2 * k] = (s == 0) ? 0.0 : a[s];
+      ra[2 * k] = (s == 0) ? zero : a[s];
       rb[2 * k] = b[s] - c[s] * qa[s + 1];
       rc[2 * k] = -c[s] * qc[s + 1];
       ra[2 * k + 1] = qa[e - 1];
-      rb[2 * k + 1] = 1.0;
+      rb[2 * k + 1] = Sc(1.0);
       rc[2 * k + 1] = qc[e - 1];
     }
-    std::vector<double> al, ga;
+    std::vector<Sc> al, ga;
     L = 0;
     for (int st = 1; st < R; st *= 2, ++L) {
-      std::vector<double> na(R), nb(R), nc(R);
+      std::vector<Sc> na(R), nb(R), nc(R);
       for (int i = 0; i < R; ++i) {
         const bool lo = i - st >= 0, hi = i + st < R;
-        const double alpha = lo ? -ra[i] / rb[i - st] : 0.0, gamma = hi ? -rc[i] / rb[i + st] : 0.0;
+        const Sc alpha = lo ? Sc(-ra[i] / rb[i - st]) : zero, gamma = hi ? Sc(-rc[i] / rb[i + st]) : zero;
         al.push_back(alpha);
         ga.push_back(gamma);
-        na[i] = lo ? alpha * ra[i - st] : 0.0;
-        nc[i] = hi ? gamma * rc[i + st] : 0.0;
-        nb[i] = rb[i] + (lo ? alpha * rc[i - st] : 0.0) + (hi ? gamma * ra[i + st] : 0.0);
+        na[i] = lo ? Sc(alpha * ra[i - st]) : zero;
+        nc[i] = hi ? Sc(gamma * rc[i + st]) : zero;
+        nb[i] = rb[i] + (lo ? Sc(alpha * rc[i - st]) : zero) + (hi ? Sc(gamma * ra[i + st]) : zero);
       }
       ra.swap(na); rb.swap(nb); rc.swap(nc);
     }
@@ -1361,6 +1425,9 @@ struct EngineState {
     out.insert(out.end(), al.begin(), al.end());
     out.insert(out.end(), ga.begin(), ga.end());
     for (int i = 0; i < R; ++i) out.push_back(1.0 / rb[i]);
+  }
+  static void partitionData(const Tridiag& T, int P, std::vector<double>& out, int& L) {
+    partitionDataT<double>(T.n, T.a, T.b, T.cc, P, out, L);
   }
   void uploadMatrices(const FieldSolver& fs, int M) {
     std::vector<double> td, pd;
@@ -1414,7 +1481,7 @@ struct EngineState {
     P.wA = wAd.data();
     // numerics.theta_stiff: a, the pentadiagonal LU factors, the factors of S and the Laplacians (StiffV)
     P.stiff = dev::StiffV{0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
-                          nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+                          nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0, nullptr, nullptr};
     if (fs.stiff()) {
       const int N = fs.N;
       std::vector<double> av(nT), s(size_t(nT) * N * 6, 0.0), l(size_t(M + 1) * N * 6, 0.0);
@@ -1454,9 +1521,90 @@ struct EngineState {
       const double* lp = stiffL.data();
       const size_t ts = size_t(nT) * N, ls = size_t(M + 1) * N;
       P.stiff = dev::StiffV{1, stiffA.data(), stiffBc.data(), stiffBf.data(), sp, sp + ts, sp + 2 * ts, sp + 3 * ts,
-                            sp + 4 * ts, sp + 5 * ts, lp, lp + ls, lp + 2 * ls, lp + 3 * ls, lp + 4 * ls, lp + 5 * ls};
+                            sp + 4 * ts, sp + 5 * ts, lp, lp + ls, lp + 2 * ls, lp + 3 * ls, lp + 4 * ls, lp + 5 * ls,
+                            0, nullptr, nullptr};
+      if (usePartition && partChunks(N - 1) > 0) uploadStiffPartition(fs, M);
     }
   }
+  // numerics.theta_stiff with the partition method (StiffV::part): per class and mode T and k = 0 (centres),
+  // 1 (faces) the matrix S = 1 - a Lap (real) and the two factors of the implicit matrix
+  // 16 - al1 Lap + al2 Lap^2 = al2 (Lap - lambda_+) (Lap - lambda_-), lambda_+- the roots of al2 x^2 - al1 x + 16
+  // (complex when al1^2 < 64 al2, e.g. for theta_stiff between ~0.02 and ~0.7 with theta = 0.5). Both factors are
+  // strictly diagonally dominant (Lap: weakly dominant with a non-positive diagonal; Re lambda_+- > 0), so the
+  // partition method needs no pivoting.
+  void uploadStiffPartition(const FieldSolver& fs, int M) {
+    const int nT = fs.classes() * (M + 1);
+    struct Lay {
+      int i0, n, P, L;
+      size_t off;
+    };
+    std::vector<double> sd;
+    std::vector<cd> fd;
+    std::vector<Lay> ls, lf;
+    for (int t = 0; t < nT; ++t) {
+      const FieldSolver::Stiff& S = fs.St[t];
+      const int m = t % (M + 1);
+      const cd sq = std::sqrt(cd(S.al1 * S.al1 - 64.0 * S.al2, 0.0));
+      const cd q = 0.5 * (S.al1 + sq);  // |q| >= al1 / 2: lambda_+ = q / al2, lambda_- = 16 / q without cancellation
+      const cd lp = q / S.al2, lm = 16.0 / q;
+      for (int k = 0; k < 2; ++k) {
+        const Tridiag& Sm = k ? S.Sf : S.Sc;
+        Lay y{Sm.i0, Sm.n, partChunks(Sm.n), 0, sd.size()};
+        sd.insert(sd.end(), Sm.a.begin(), Sm.a.end());
+        partitionData(Sm, y.P, sd, y.L);
+        ls.push_back(y);
+        const Tridiag& Lap = k ? fs.Lf[m] : fs.Lc[m];
+        const int n = Lap.n;
+        for (int j = 0; j < 2; ++j) {
+          const cd shift = j ? lm : lp, sc = j ? cd(1.0) : cd(S.al2);
+          std::vector<cd> a(n), b(n), c(n);
+          for (int r = 0; r < n; ++r) {
+            a[r] = sc * Lap.a[r];
+            b[r] = sc * (Lap.b[r] - shift);
+            c[r] = sc * Lap.cc[r];
+          }
+          Lay z{Lap.i0, n, partChunks(n), 0, fd.size()};
+          fd.insert(fd.end(), a.begin(), a.end());
+          partitionDataT<cd>(n, a, b, c, z.P, fd, z.L);
+          lf.push_back(z);
+        }
+      }
+    }
+    std::vector<cplx> fc(fd.size());
+    for (size_t i = 0; i < fd.size(); ++i) fc[i] = cplx(fd[i].real(), fd[i].imag());
+    stiffPd.assign(sd.data(), sd.size());
+    stiffPc.assign(fc.data(), fc.size());
+    std::vector<dev::TriV> tv;
+    for (const Lay& y : ls) {
+      const double* p = stiffPd.data() + y.off;
+      const int n = y.n, R = 2 * y.P;
+      dev::TriV v{y.i0, n, p, nullptr, nullptr, y.P, y.L, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+                  nullptr};
+      p += n;
+      v.r = p; v.fc = p + n; v.qa = p + 2 * size_t(n); v.qc = p + 3 * size_t(n); v.cs = p + 4 * size_t(n);
+      v.al = v.cs + y.P; v.ga = v.al + size_t(y.L) * R; v.fbi = v.ga + size_t(y.L) * R;
+      tv.push_back(v);
+    }
+    std::vector<dev::TriVC> fv;
+    for (const Lay& y : lf) {
+      const cplx* p = stiffPc.data() + y.off;
+      const int n = y.n, R = 2 * y.P;
+      dev::TriVC v{y.i0, n, y.P, y.L, p, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+      p += n;
+      v.r = p; v.fc = p + n; v.qa = p + 2 * size_t(n); v.qc = p + 3 * size_t(n); v.cs = p + 4 * size_t(n);
+      v.al = v.cs + y.P; v.ga = v.al + size_t(y.L) * R; v.fbi = v.ga + size_t(y.L) * R;
+      fv.push_back(v);
+    }
+    stiffTri.assign(tv.data(), tv.size());
+    stiffFac.assign(fv.data(), fv.size());
+    P.stiff.part = 1;
+    P.stiff.sT = stiffTri.data();
+    P.stiff.fT = stiffFac.data();
+  }
+  par::Array<double> stiffPd;
+  par::Array<cplx> stiffPc;
+  par::Array<dev::TriV> stiffTri;
+  par::Array<dev::TriVC> stiffFac;
   par::Array<double> stiffA, stiffS, stiffL;
   par::Array<cplx> stiffBc, stiffBf;
   // dielectric (FieldSolver::setDielectric): chi of both levels every step, the band matrices when they change,

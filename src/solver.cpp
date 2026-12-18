@@ -220,6 +220,8 @@ bool FieldSolver::prepare(double D_, const ZetaGrid& zg) {
       for (int m = 0; m <= M; ++m) {
         Stiff& S = St[size_t(q) * (M + 1) + m];
         S.a = a;
+        S.al1 = al1;
+        S.al2 = al2;
         for (int k = 0; k < 2; ++k) {
           const Tridiag& L = k ? Lf[m] : Lc[m];
           Tridiag& T = k ? S.Sf : S.Sc;

@@ -10,7 +10,7 @@ documentation is `README.md`. Moved here from `CLAUDE.md` on 2026-12-10, text un
 - Multi-GPU, step 5e: device-resident beam list (bookkeeping on the device) and CUDA-aware MPI; waiting for the
   round-2 profiles from JUPITER (Thomas Wilson).
 - `numerics.beam_consistent` in the MPI pipeline (needs c1b at half-cell b and the flux across block edges);
-  team-parallel band solves on the GPU.
+  team-parallel band solves on the GPU for the dielectric and `plasma.smooth_length` (theta_stiff: done, 2026-12-18).
 - Metal wall: varying radius together with `theta_stiff`.
 - Chained runs: import of protons / ions from openPMD files (ask Alexander first); a matched lattice for the FEL
   stage of the example.
@@ -90,8 +90,15 @@ documentation is `README.md`. Moved here from `CLAUDE.md` on 2026-12-10, text un
   flux in the R update, all modes) and `numerics.theta_stiff` (theta per radial eigenmode of E_z, B_z:
   pentadiagonal implicit matrices, FieldSolver::St; engine: leader-sequential solves in solveSliceTeam). Off by
   default (bit-identical when off). Open: beam_consistent in the MPI pipeline (needs c1b at half-cell b and the
-  flux across block edges); team-parallel band solves on the GPU. Private context: CLAUDE-notes
+  flux across block edges); team-parallel theta_stiff solves on the GPU: done (2026-12-18, see below). Private context: CLAUDE-notes
   gem-pic-rz/self_field/HANDOVER.md.
+- **theta_stiff on the GPU** (branch `gpu-stiff-partition`, 2026-12-18; docs/gpu.md section 7, ctest
+  stiff_partition_*): a chained LWFA stage (laser and bunches from files, Nr 245, Nzeta 2240, theta_stiff = 1) ran at 6 s/step on
+  the RTX 5090 vs 2.5 s/step on 24 CPU threads; GEMPIC_PROFILE: field solve 5.5 of 6 s (the leader-sequential S and
+  banded-LU solves, 2 busy threads per slice). Fix: with numerics.tridiag = partition the S solves use the partition
+  method (TriV) and the pentadiagonal matrix is factored as al2 (Lap - lambda_+)(Lap - lambda_-) (TriVC, complex
+  partition data; FieldSolver::Stiff al1, al2). 5.96 -> 1.15 s/step (theta_stiff = 0: 0.78 s/step); serial and CPU-thread
+  paths unchanged. Remaining leader-sequential band solves: dielectric, plasma.smooth_length (filterTeam).
 - **Metal wall** (branch `metal-wall`; block `wall`, README "Metal walls", ctest wall_*): perfectly conducting
   wall r = r_w(z) inside the grid (FieldSolver::setWall: last face K, ghost centre of E_z at r_w, zero B_z flux,
   fields outside zero; absorber off). Sloped wall: E_z = -r_w' E_r at the wall (kept in e[K]); widening wall: the

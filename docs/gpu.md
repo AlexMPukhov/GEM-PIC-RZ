@@ -125,3 +125,29 @@ Everything except the GPU run itself can be checked on any machine:
 
 - **`backend = openmp`:** the same kernels on CPU threads.
 - **`gempic_rz_gpuemu`:** built in CPU builds. It runs the GPU-only code paths (thread teams with barriers, atomic deposition, unordered appends) on CPU threads. The ctest `regression_gpu_emulation` checks it against the serial reference.
+
+## 7. Where the GPU time goes; `theta_stiff`
+
+`GEMPIC_PROFILE=1` prints at the end an `engine profile` line with the time per phase of the step (beam push, fresh
+plasma, slice preparation, push and deposit of the streaming particles, field solve, ...). Every phase ends with a
+device synchronization, so the profiled run is somewhat slower than a plain one.
+
+The ζ-march is sequential: per slice and iteration a few kernels run, and the field solve uses one block per
+azimuthal mode. Every serial loop in that block costs the full memory latency per row. Before 2026-12-18 the solves
+of `numerics.theta_stiff` (S = 1 − a Lap and the pentadiagonal implicit matrix) ran in one thread per mode. Now,
+with `numerics.tridiag = partition` (the GPU default), they run on all threads of the block: S by the partition
+method, the pentadiagonal matrix 16 − α₁ Lap + α₂ Lap² as α₂ (Lap − λ₊)(Lap − λ₋), two tridiagonal partition solves
+with complex shifts in general (ctest `stiff_partition_*` against the serial banded LU).
+
+Example: chained LWFA stage (laser from a file, two file bunches of 56k and 72k macroparticles, `beam_consistent`,
+`theta_stiff = 1`), Nr = 245 (stretched), Nζ = 2240, m = 0, 1, 2 iterations per slice, RTX 5090. CPU for comparison:
+24 threads (`openmp`) of an Ivy Bridge node, 2.5 s per step.
+
+| | field solve (`GEMPIC_PROFILE`, 10 steps) | wall time per step (steps 10–50) |
+|---|---|---|
+| `theta_stiff = 0` | 3.6 s | 0.78 s |
+| `theta_stiff = 1`, before 2026-12-18 | 55.4 s | 5.96 s |
+| `theta_stiff = 1`, partition solves | 7.2 s | 1.15 s |
+
+The rest of the step (push and deposit 0.36 s, slice preparation and backup 0.1 s per step) does not depend on
+`theta_stiff`; `beam_consistent` and the bunches cost less than 0.03 s per step.
