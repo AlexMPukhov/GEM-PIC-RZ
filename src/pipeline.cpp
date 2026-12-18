@@ -933,6 +933,7 @@ void PipelineRun::step(Buffer& F) {
     for (const auto& e : S.born) S.freedCharge[ionizedIndex(e.sp)] += e.w;
     S.stream.insert(S.stream.end(), S.born.begin(), S.born.end());
     S.born.clear();
+    std::vector<Particle> pieces;  // of a split trapped particle (Simulation::trapToBeam)
     for (auto& p : S.stream) {
       if (p.status != 1) continue;
       Particle t = p;
@@ -942,13 +943,16 @@ void PipelineRun::step(Buffer& F) {
         if (t.sp == SPECIES_PLASMA) t.sp = SPECIES_TRAPPED;
         else if (isIonizationElectron(t.sp)) t.sp = SPECIES_TRAPPED_IONIZED_BASE - ionizedIndex(t.sp);
         else if (isIon(t.sp)) t.sp = SPECIES_TRAPPED_ION;
-        S.depositBeamParticle(S.c1b, t);
         ++myTrapped;
-        if (mean) trapped.push_back(t);  // deposited again after the second push (Simulation::remeanBeam)
-        const int o = beamOwner(t);
-        if (o == r) S.beam.push_back(t);
-        else if (o > r) newForFront.push_back(t);
-        else transferDown.push_back(t);
+        pieces.clear();
+        S.trapToBeam(t, S.c1b, pieces);  // heavy ones as pieces (numerics.trap_max_charge), deposited
+        for (const Particle& u : pieces) {
+          if (mean) trapped.push_back(u);  // deposited again after the second push (Simulation::remeanBeam)
+          const int o = beamOwner(u);
+          if (o == r) S.beam.push_back(u);
+          else if (o > r) newForFront.push_back(u);
+          else transferDown.push_back(u);
+        }
       } else {
         S.pendingNext.push_back(t);
       }

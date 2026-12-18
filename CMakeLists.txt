@@ -219,6 +219,26 @@ if(TARGET gempic_rz_gpuemu)
   add_test(NAME band_partition_gpu_emulation COMMAND sh ${CMAKE_SOURCE_DIR}/tests/band_partition.sh
            $<TARGET_FILE:gempic_rz_gpuemu> $<TARGET_FILE:compare_columns> openmp)
 endif()
+# splitting of heavy trapped macroparticles (numerics.trap_max_charge): huge limit = off, exact split against the
+# unsplit run, backend = serial, auto limit
+foreach(b IN LISTS GEMPIC_TEST_BACKENDS)
+  add_test(NAME trap_split_${b} COMMAND sh ${CMAKE_SOURCE_DIR}/tests/trap_split.sh
+           $<TARGET_FILE:gempic_rz> $<TARGET_FILE:compare_columns> ${b})
+endforeach()
+if(TARGET gempic_rz_gpuemu)
+  add_test(NAME trap_split_gpu_emulation COMMAND sh ${CMAKE_SOURCE_DIR}/tests/trap_split.sh
+           $<TARGET_FILE:gempic_rz_gpuemu> $<TARGET_FILE:compare_columns> openmp)
+endif()
+if(GEMPIC_HAVE_MPI AND GEMPIC_HAVE_HDF5)  # MPI pipeline (host and, with the GPU emulation, device march)
+  if(TARGET gempic_rz_gpuemu)
+    add_test(NAME trap_split_mpi COMMAND sh ${CMAKE_SOURCE_DIR}/tests/trap_split.sh
+             $<TARGET_FILE:gempic_rz> $<TARGET_FILE:compare_columns> serial ${MPIEXEC_EXECUTABLE}
+             $<TARGET_FILE:gempic_rz_gpuemu>)
+  else()
+    add_test(NAME trap_split_mpi COMMAND sh ${CMAKE_SOURCE_DIR}/tests/trap_split.sh
+             $<TARGET_FILE:gempic_rz> $<TARGET_FILE:compare_columns> serial ${MPIEXEC_EXECUTABLE})
+  endif()
+endif()
 
 # launch guard: more launcher tasks than MPI ranks (srun without PMI support) stops the run at once
 add_test(NAME launch_guard COMMAND sh ${CMAKE_SOURCE_DIR}/tests/launch_guard.sh $<TARGET_FILE:gempic_rz>)

@@ -242,6 +242,7 @@ deck of the skill for 3 steps with the real executable. Details and the result o
 | `tests/bunch_zstart.sh` | `bunch.z_start`: a bunch loaded later in the run (with its self-field) equals the same bunch loaded at z = 0, to rounding |
 | `tests/thin_ring.sh`, `tests/thin_ring.py`, `tests/thin_ring.deck` | thin, intense, low-γ ring (`beam_consistent`, `theta_stiff`): static and prescribed-expansion rings at γ = 10⁶ against the exact field relations; a 10 kA, γ = 50 ring at rest and on matched orbits in a plasma lens against a long-beam shell model, per backend |
 | `tests/stiff_partition.sh` | `theta_stiff` in the parallel engine with the partition method (team-parallel solves on the GPU; pentadiagonal matrix as the product of two shifted tridiagonal ones, real and complex shifts): regression deck with `theta_stiff` = 1 and 0.3 against the serial banded LU (1e-6 relative), per backend and in the GPU emulation |
+| `tests/trap_split.sh` | splitting of heavy trapped macroparticles (`numerics.trap_max_charge`): a limit of 10⁹ pC = `off` (identical), the pieces against the unsplit run (count, total charge, centre of charge, momentum), equal charges on one ray within one cell, serial = OpenMP = GPU emulation, MPI pipeline (1 rank identical, 3 ranks, 3 ranks on the device), the `auto` limit against an independent value |
 | `tests/band_partition.sh` | pentadiagonal solves of the parallel engine by the block partition method (2 × 2 blocks, team-parallel on the GPU): `plasma.smooth_length`, `numerics.beam_smooth_length` (regression deck) and the dielectric slice matrices (dielectric-lined tube, m = 0, 1) against the serial banded LU (1e-6 relative), per backend and in the GPU emulation |
 | `tests/solver_source.cpp` | field solver driven by a prescribed source (no particles): smooth m = 2 currents at 2k (j_z; transverse current of an offset beam at K = −k_u) against a 4× finer radial grid; the deposition weights of `Simulation::deposit` against the exact azimuthal projection (differences only in the first cells near the axis, second order in dr); no spurious radial structure at 1.0 < \|k_r\| < 1.6 µm⁻¹. Also a tool: `solver_source <dr_um> <z\|a\|b> <K/k_u> <steps> <out.txt>` writes one profile |
 | `tests/cone_grid.sh` | `--check` warning for undulator harmonic cones the radial grid turns back: θ and k_⊥ for h = 1–3 of `benchmarks/harmonics/fel.deck` against the cone formula (10⁻³), the stretching (40 µm) and cutoff (51.5 µm) radii of the h = 2 cone, the cutoff beyond 100 µm with dr = 1 µm to 100 µm, no warning on a uniform 0.5 µm grid |
@@ -784,6 +785,40 @@ near the axis heats the bunch transversely and sets its length, in proportion to
   at 97.95 µm with 244 nm and u⊥ = 0.29. Backends and the MPI pipeline (`tests/mpi.sh` part 14) reproduce the serial code.
 - Cost: slow electrons stay streaming over several levels; a side-injection run took 2.7× longer near the ionizing
   pulses.
+
+## Heavy trapped macroparticles (`numerics.trap_max_charge`)
+
+A plasma macroparticle carries the charge of its ring cell, q ∝ r dr Δ n / (`ppc_r` · `ppc_phi`). On a stretched or
+table radial grid it grows by r dr, by a factor dr_max/dr_min beyond the fine region. When the fine region is
+narrower than the bubble, the trapped sheath electrons come from the coarse part: in a laser-wakefield run each of
+them carried 50–100 times the charge of the electrons trapped from near the axis, and about ten such point charges
+sat on the axis next to the witness bunch. Runs that differ only in rounding (24 or 12 OpenMP threads, the Thomas or
+partition solver, CPU or GPU) then part after a few tens of steps: the |E_x| maximum, next to these particles, differs
+in the third digit, a little later the trapped charge by whole macroparticles, and the bunches in their wake end with
+very different emittances. This is no algorithmic difference between the backends (the serial code and OpenMP agree
+until the rounding differences reach a trapping decision); it is the shot noise of a few heavy macroparticles.
+
+- `numerics.trap_max_charge` (default `auto`): a trapped macroparticle heavier than the limit joins the beam list
+  as n = ⌈|q|/limit⌉ pieces (at most `trap_split_max`, default 64), each q/n, with the same momentum and ζ, spread
+  over its radial cell along its radial direction (r + ((k + ½)/n − ½)·h, h the cell width, at most 2r). Charge,
+  momentum, current and the centre of charge stay those of the macroparticle; no piece moves in ζ, so none lands in
+  a slice already solved. The pieces then follow their own orbits in the bubble, so the trapped charge is no longer
+  carried by a few point charges.
+- `auto` = 2π (c/ω_p) `dr_min` Δ n0 / (`ppc_r` · `ppc_phi`), printed in the run summary: a bulk plasma macroparticle
+  at r = c/ω_p in a cell of the finest width (on a uniform grid simply the plasma macroparticle at c/ω_p): in the
+  case above about 17 pieces per heavy particle. `off`: no split (as before). A wider fine region (dr fine out to
+  beyond the bubble radius) removes the cause itself.
+- Same on all backends: the split runs in the serial code, the parallel engine (OpenMP, GPU) and both MPI paths; the
+  beam list keeps room for the pieces.
+- **Check** (`tests/trap_split.sh`, ctest `trap_split_*`, `trap_split_mpi`; a 600 pC driver in 10¹⁸ cm⁻³ on a
+  stretched grid, `trap_gamma = 0`): (1) a limit of 10⁹ pC gives output identical to `off`; (2) against the unsplit
+  run as the reference, at the first trapping step (identical history) every trapped particle has its group of
+  ⌈|q|/limit⌉ pieces with the same total charge and centre of charge (x, y, r) and the same momentum; at step 8 all
+  268 groups (1480 pieces, 237 at `trap_split_max`) have equal charges, lie on one ray and within one cell;
+  (3) OpenMP and the GPU emulation equal the serial run (difference 0 in `bunches.txt` and the axis fields);
+  (4) the MPI pipeline: 1 rank pipelined identical, 3 ranks and 3 ranks on the device = serial; (5) the `auto` limit
+  of the summary equals the independent value (0.06687 pC) and the trapped electrons of that deck, all lighter, are
+  not split (output identical to `off`).
 
 ## Numerical Cherenkov radiation
 

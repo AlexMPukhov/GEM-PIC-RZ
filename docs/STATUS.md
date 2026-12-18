@@ -104,6 +104,19 @@ documentation is `README.md`. Moved here from `CLAUDE.md` on 2026-12-10, text un
   from the Banded5 factors on the host, BlkV) and solved by the block partition method on all threads; the scalar
   filter (j_z, densities) by the partition method. Found on the way: a host-only helper called in a device lambda
   (nvcc warning 20011) gave a wrong scratch pointer and no smoothing at all on the GPU; that warning is now an error.
+- **Split of heavy trapped macroparticles** (branch `trap-split`, 2026-12-18; numerics.trap_max_charge /
+  trap_split_max, README "Heavy trapped macroparticles", ctest trap_split_*, trap_split_mpi). Found while chasing a
+  CPU/GPU difference of a chained LWFA stage (trailing-bunch emittances far apart, two runs each):
+  no engine difference (serial = 24 OpenMP threads to step 48; 12 threads, the partition solver on the CPU and the GPU
+  with Thomas or partition each give their own rounding realisation, apart by whole trapped macroparticles at step
+  48-99). Cause: the stretched radial grid had its fine region inside the bubble radius; the trapped sheath
+  electrons from the coarse part carried 50-100 times the charge of those from near the axis (q ~ r dr), ~10 on the axis. Alexander (2026-12-18): "split
+  them to an reasonable weight". A trapped macroparticle above the limit joins the beam list as n = ceil(|q|/limit)
+  pieces (<= trap_split_max = 64), same momentum and zeta, radii spread over its radial cell (exact charge, momentum,
+  current, centre of charge). Default auto = 2 pi (c/omega_p) dr_min Delta n0 / (ppc_r ppc_phi) (proposed by Claude;
+  the default value is Alexander's decision). Serial (Simulation::trapToBeam), engine (trap kernel; the beam list /
+  MPI trap list reserve room for the pieces, Engine::trapSplitExtra), MPI host pipeline. The same deck with
+  trap_max_charge = off is bit-identical to before. Open: the V4 rerun with the split (CPU vs GPU) in CLAUDE-notes.
 - **Metal wall** (branch `metal-wall`; block `wall`, README "Metal walls", ctest wall_*): perfectly conducting
   wall r = r_w(z) inside the grid (FieldSolver::setWall: last face K, ghost centre of E_z at r_w, zero B_z flux,
   fields outside zero; absorber off). Sloped wall: E_z = -r_w' E_r at the wall (kept in e[K]); widening wall: the

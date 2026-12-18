@@ -1,0 +1,23 @@
+# Splitting of heavy trapped macroparticles (tests/trap_split.sh): a dense driver bunch blows out the plasma; with
+# numerics.trap_gamma = 0 sheath electrons with v_z >= vz_beam join the beam list in the first steps. The radial grid
+# is stretched (dr 0.05 -> 0.5 um), so the plasma macroparticles have very different charges (q ~ r dr).
+grid {
+  lambda0       = 0.8 um;   m_max = 1
+  radial_grid   = table
+  r_points      = 0, 3, 12, 25 um
+  dr_points     = 0.05, 0.05, 0.5, 0.5 um
+  r_max         = 25 um
+  dzeta         = 0.05 um
+  nzeta         = 800
+  dz            = 4 um
+  z_end         = 40 um
+  r_absorber    = 22 um
+}
+plasma { density = 1e18 cm^-3;  r_max = 20 um;  ppc_r = 2;  ppc_phi = 8 }
+bunch driver {
+  charge = 600 pC;  energy = 1000 MeV
+  sigma_x = 1.5 um;  emittance_x = 1 um;  sigma_z = 3 um;  zeta_center = 32 um
+  macroparticles = 20000
+}
+output { dir = trap_split_out;  every = 1;  maps = false;  particles = true }
+numerics { seed = 7;  trap_gamma = 0;  vz_beam = 0.9 }

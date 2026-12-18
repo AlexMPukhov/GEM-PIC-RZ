@@ -122,6 +122,34 @@ GEM_HD inline double sourceWeight(const SourceV& S, int sp, unsigned long long i
   const double a = u - k;
   return (1.0 - a) * S.w[s][k] + a * S.w[s][k + 1];
 }
+// ---------------------------------------------------------------- splitting of heavy trapped particles
+// numerics.trap_max_charge: a trapped macroparticle with |q| > qmax joins the beam list as n = ceil(|q|/qmax) pieces
+// (at most nmax; qmax <= 0: no split). Piece k of n has q/n (and w/n), the same momentum, and the radius
+// r_k = r + ((k + 1/2)/n - 1/2) h along its radial direction, h = min(width of its radial cell, 2 r): the pieces fill
+// the cell the macroparticle stands for. Sum of charge, momentum and current (same velocity) and the centre of charge
+// (x, y, r, zeta) are those of the original; zeta is not changed (no piece lands in a slice already solved).
+GEM_HD inline int trapPieces(double q, double qmax, int nmax) {
+  if (!(qmax > 0.0)) return 1;
+  const double a = fabs(q) / qmax;
+  if (!(a > 1.0)) return 1;
+  const double n = ceil(a);
+  return n >= double(nmax) ? nmax : int(n);
+}
+GEM_HD inline Particle trapPiece(const Particle& t, int k, int n, double cellWidth) {
+  Particle p = t;
+  if (n <= 1) return p;
+  p.q = t.q / n;
+  p.w = t.w / n;
+  const double r = sqrt(t.x * t.x + t.y * t.y);
+  if (r > 0.0) {
+    const double h = cellWidth < 2.0 * r ? cellWidth : 2.0 * r;
+    const double f = (r + ((k + 0.5) / n - 0.5) * h) / r;
+    p.x = t.x * f;
+    p.y = t.y * f;
+  }
+  return p;
+}
+
 // gamma a streaming particle needs to leave the level (numerics.trap_gamma / trap_gamma_ion)
 GEM_HD inline double trapGammaOf(int sp, double trapGamma, double trapGammaIon) {
   return isIonizationElectron(sp) ? trapGammaIon : trapGamma;

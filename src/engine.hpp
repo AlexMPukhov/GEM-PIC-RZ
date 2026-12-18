@@ -117,6 +117,9 @@ class Engine {
  private:
   Simulation& sim;
   std::unique_ptr<EngineState> st;
+  // extra places on the beam list for the pieces of split trapped particles (numerics.trap_max_charge): the first
+  // nFresh particles of sim.stream as they are, their ionization electrons, and nOther more at most trap_split_max
+  static long trapSplitExtra(const Simulation& sim, size_t nFresh, long nOther);
 };
 
 }  // namespace gem
