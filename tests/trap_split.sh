@@ -9,12 +9,18 @@
 #      current. At a later step (about 250 trapped) the same group rules hold for every group of the split run: n
 #      from the total charge of the group, equal charges, all pieces on one ray and within one radial cell (0.5 um).
 #   3. serial = <backend> with the split (to rounding; cuda: atomic order).
-# usage: sh tests/trap_split.sh <gempic_rz> <compare_columns> <backend: serial | openmp | cuda>
+#   4. (with <mpiexec>) MPI pipeline: 1 rank pipelined = serial (identical), 3 ranks = serial; with <gpu-emulation exe>
+#      also the march of the blocks on the device (Engine::marchBlock), 3 ranks = serial.
+#   5. numerics.trap_max_charge = auto: the run summary gives the limit 2 pi (c/omega_p) dr_min dz n0 / (ppc_r ppc_phi)
+#      (computed here independently) and the run splits.
+# usage: sh tests/trap_split.sh <gempic_rz> <compare_columns> <backend: serial | openmp | cuda> [<mpiexec> [<gpuemu exe>]]
 set -e
 abspath() { (cd "$(dirname "$1")" && echo "$(pwd)/$(basename "$1")"); }
 EXE=$(abspath "$1")
 CMP=$(abspath "$2")
 BACKEND=${3:-openmp}
+MPIEXEC=${4:-}
+EMU=${5:+$(abspath "$5")}
 SRC=$(cd "$(dirname "$0")/.." && pwd)
 WORK=$(mktemp -d)
 cd "$WORK"
@@ -87,6 +93,32 @@ if [ "$BACKEND" != serial ]; then
   cmp ns.txt np.txt
   echo "  3. serial = $BACKEND with the split ($(cat np.txt) trapped pieces at step 10)"
 fi
+# 4
+if [ -n "$MPIEXEC" ]; then
+  FLAGS=""
+  if $MPIEXEC --version 2>&1 | grep -qiE "open mpi|openrte|open-mpi"; then FLAGS="--oversubscribe"; fi
+  GEMPIC_PIPELINE=1 "$EXE" "$D" numerics.backend=serial $SPLIT output.dir=p1 > p1.log
+  for f in bunches.txt axis_00010.txt; do "$CMP" spl/$f p1/$f 0 0; done
+  $MPIEXEC $FLAGS -n 3 "$EXE" "$D" numerics.backend=serial $SPLIT output.dir=mp3 > mp3.log
+  for f in bunches.txt axis_00010.txt; do "$CMP" spl/$f mp3/$f 1e-6 1e-9; done
+  echo "  4. MPI pipeline: 1 rank pipelined = serial (identical), 3 ranks = serial"
+  if [ -n "$EMU" ]; then
+    $MPIEXEC $FLAGS -n 3 "$EMU" "$D" numerics.backend=openmp $SPLIT output.dir=md3 > md3.log
+    for f in bunches.txt axis_00010.txt; do "$CMP" spl/$f md3/$f 1e-6 1e-9; done
+    echo "     march of the blocks on the device (GPU emulation), 3 ranks = serial"
+  fi
+fi
+# 5: auto (the default): limit 2 pi (c/omega_p) dr_min dz n0 / (ppc_r ppc_phi) of tests/trap_split.deck
+"$EXE" "$D" numerics.backend=serial output.dir=auto > auto.log
+got=$(sed -n 's/.*trapped macroparticles heavier than \([0-9.e+-]*\) pC (a plasma macroparticle.*/\1/p' auto.log)
+awk -v got="$got" 'BEGIN {
+  e = 1.602176634e-19; n = 1e24; rp = 2.99792458e8 * sqrt(8.8541878128e-12 * 9.1093837015e-31 / (n * e * e)) * 1e6
+  q = 2 * 3.14159265358979 * rp * 0.05 * 4 * 1e6 / (2 * 8) * e * 1e12   # [pC]: rp, dr_min, dz [um], n0 [um^-3]
+  d = (got - q) / q; if (d < 0) d = -d
+  printf "  5. auto: limit %s pC, expected %.4g pC (c/omega_p = %.4f um)\n", got, q, rp
+  exit !(got != "" && d < 1e-3) }'
+awk '!/^#/ && $8 == -1 { k = $4 " " $5 " " $6 " " $3; n[k]++ } END { for (k in n) if (n[k] > 1) s++; print "     groups split at step 8:", s + 0; exit !(s > 10) }' auto/beam_00008.txt
+
 cd - > /dev/null
 rm -rf "$WORK"
 echo "trap split test passed ($BACKEND)"
