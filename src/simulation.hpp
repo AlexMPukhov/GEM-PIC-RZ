@@ -141,6 +141,11 @@ class Simulation {
   // stored slices with data, [sLo, sHi) within 0..Nz-1
   int sLo = 0, sHi = 0;
   double Delta = 0;  // step of the current s^0 -> s^1 (set at the start of every step)
+  // numerics.trap_max_charge in code charge for the current Delta (0: no split); auto: |charge| of a plasma
+  // macroparticle (density plasma.density) in the radial cell at r = 2 c/omega_p
+  double trapMaxCharge() const;
+  double radialCellWidth(double r) const;  // width of the radial cell [rho_a, rho_a+1) holding r
+  void trapToBeam(const Particle& t, Currents& C, std::vector<Particle>& out);  // split (trapPieces), deposit, append
   ZetaGrid zg;       // longitudinal grid of the window
   ZetaView zv;       // view of zg
   std::vector<UndulatorV> undV;  // external fields (undulators)

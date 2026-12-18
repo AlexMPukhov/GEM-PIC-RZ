@@ -1023,6 +1023,41 @@ void Simulation::beamFlux(const std::vector<Particle>& start) {
   }
 }
 
+// ---- splitting of heavy trapped particles (numerics.trap_max_charge, particles.hpp trapPieces / trapPiece)
+double Simulation::radialCellWidth(double r) const {
+  const int N = g.N;
+  int a = int(std::upper_bound(g.rho.begin(), g.rho.begin() + N + 1, r) - g.rho.begin()) - 1;
+  a = std::max(0, std::min(a, N - 1));
+  return g.rho[a + 1] - g.rho[a];
+}
+
+double Simulation::trapMaxCharge() const {
+  const double qm = cfg.numerics.trap_max_charge;
+  if (qm > 0.0) return qm;
+  if (qm == 0.0) return 0.0;
+  // auto: the macroparticle charge loadFresh gives at r = 2 c/omega_p (reference density plasma.density, at most
+  // the plasma radius): no trapped piece is heavier than the plasma electrons of a bubble radius
+  const auto& P = cfg.plasma;
+  if (!P.present || !(P.n0 > 0.0)) return 0.0;
+  const double rRef = std::min(2.0 / std::sqrt(P.n0), 0.999 * std::min(P.r_max, g.rho[g.N]));
+  int i = int(std::upper_bound(g.rho.begin(), g.rho.begin() + g.N + 1, rRef) - g.rho.begin()) - 1;
+  i = std::max(0, std::min(i, g.N - 1));
+  const bool ax = (g.rho[i + 1] <= P.r_axis_refine);
+  const int npr = ax ? std::max(P.ppc_r, P.ppc_r_axis) : P.ppc_r;
+  const int nph = ax ? std::max(P.ppc_phi, P.ppc_phi_axis) : P.ppc_phi;
+  return PI * (g.rho[i + 1] * g.rho[i + 1] - g.rho[i] * g.rho[i]) * Delta * P.n0 / (npr * nph);
+}
+
+void Simulation::trapToBeam(const Particle& t, Currents& C, std::vector<Particle>& out) {
+  const int n = trapPieces(t.q, trapMaxCharge(), cfg.numerics.trap_split_max);
+  const double h = n > 1 ? radialCellWidth(std::sqrt(t.x * t.x + t.y * t.y)) : 0.0;
+  for (int k = 0; k < n; ++k) {
+    const Particle p = trapPiece(t, k, n, h);
+    depositBeamParticle(C, p);
+    out.push_back(p);
+  }
+}
+
 // beam-type deposit (current at level s^1): W = q / v_z, linear in zeta
 // between half-cell centres
 void Simulation::depositBeamParticle(Currents& C, const Particle& p) {
@@ -1898,8 +1933,7 @@ void Simulation::march(double s1) {
           if (t.sp == SPECIES_PLASMA) t.sp = SPECIES_TRAPPED;
           else if (isIonizationElectron(t.sp)) t.sp = SPECIES_TRAPPED_IONIZED_BASE - ionizedIndex(t.sp);
           else if (isIon(t.sp)) t.sp = SPECIES_TRAPPED_ION;
-          beam.push_back(t);
-          depositBeamParticle(c1b, t);
+          trapToBeam(t, c1b, beam);  // heavy ones as pieces (numerics.trap_max_charge)
           ++n_trapped_total;
         } else {
           // slow: continue streaming in the next step from its zeta

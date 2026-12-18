@@ -458,6 +458,11 @@ struct NumericsConfig {
   int beam_filter = 1;       // (1,2,1) filter passes along zeta on the beam current (Nyquist Cherenkov)
   double trap_gamma = 0.0;       // ... and only if its gamma is at least this (0: any gamma)
   double trap_gamma_ion = -1.0;  // the same for ionization electrons (< 0 in the deck: = trap_gamma)
+  // a trapped macroparticle with |q| above this joins the beam list as n = ceil(|q| / limit) pieces (at most
+  // trap_split_max), spread over its radial cell: < 0 auto (charge of a plasma macroparticle at r = 2 c/omega_p,
+  // Simulation::trapMaxCharge), 0 off, > 0 the limit [code charge]
+  double trap_max_charge = -1.0;
+  int trap_split_max = 64;
   bool ionized_source_weight = false;  // stream deposit of ionization electrons x n(zmid - D)/n(zmid) (particles.hpp)
   double trap_advance = 1.0;     // a streaming particle leaves its level after advancing this many steps in z
   double theta = 0.5;            // implicitness of the R update in s (0.5: trapezoid)

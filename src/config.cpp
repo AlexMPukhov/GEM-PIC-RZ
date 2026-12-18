@@ -1738,6 +1738,20 @@ void readNumerics(const Block& b, const Deck& d, const Units& u, NumericsConfig&
   if (!(N.trap_gamma >= 0.0)) r.failKey("trap_gamma", "must be >= 0");
   N.trap_gamma_ion = r.num("trap_gamma_ion", Dim::None, N.trap_gamma_ion);
   if (N.trap_gamma_ion < 0.0) N.trap_gamma_ion = N.trap_gamma;
+  if (r.has("trap_max_charge")) {
+    std::string t = r.block().find("trap_max_charge")->tokens.size() == 1
+                        ? r.block().find("trap_max_charge")->tokens[0] : std::string();
+    for (auto& ch : t) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+    if (t == "auto" || t == "off") {
+      const std::string w = r.word("trap_max_charge", "auto", {"auto", "off"});
+      N.trap_max_charge = (w == "off") ? 0.0 : -1.0;
+    } else {
+      N.trap_max_charge = r.num("trap_max_charge", Dim::Charge);
+      if (!(N.trap_max_charge > 0.0)) r.failKey("trap_max_charge", "must be a positive charge, auto or off");
+    }
+  }
+  N.trap_split_max = int(r.integer("trap_split_max", N.trap_split_max));
+  if (N.trap_split_max < 1 || N.trap_split_max > 4096) r.failKey("trap_split_max", "must be 1 ... 4096");
   N.ionized_source_weight = r.flag("ionized_source_weight", N.ionized_source_weight);
   N.theta = r.num("theta", Dim::None, N.theta);
   if (!(N.theta >= 0.5 && N.theta <= 1.0)) r.failKey("theta", "must be in [0.5, 1]");
@@ -2475,6 +2489,16 @@ std::string Config::summary() const {
     line("trapping: a streaming particle goes to the beam list only with gamma >= %.4g (numerics.trap_gamma), "
          "an ionization electron with gamma >= %.4g (numerics.trap_gamma_ion)",
          numerics.trap_gamma, numerics.trap_gamma_ion);
+  if (numerics.trap_max_charge != 0.0 && numerics.trap_split_max > 1) {
+    if (numerics.trap_max_charge > 0.0)
+      line("trapped macroparticles heavier than %.4g pC join the beam list as up to %d pieces over their radial cell "
+           "(numerics.trap_max_charge, trap_split_max)",
+           units.codeToPC(numerics.trap_max_charge), numerics.trap_split_max);
+    else
+      line("trapped macroparticles heavier than a plasma macroparticle at r = 2 c/omega_p join the beam list as up "
+           "to %d pieces over their radial cell (numerics.trap_max_charge = auto, trap_split_max)",
+           numerics.trap_split_max);
+  }
   if (numerics.ionized_source_weight)
     line("ionization electrons: stream deposit weighted with the atom density upstream, n(zmid - D)/n(zmid) "
          "(numerics.ionized_source_weight)");

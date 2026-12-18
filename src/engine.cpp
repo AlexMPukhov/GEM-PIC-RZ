@@ -216,7 +216,9 @@ struct Params {
   double trapExtra;  // (trap_advance - 1) * Delta: advance in z beyond s^1 before a particle leaves the level
   double trapGamma;  // and only if its gamma is at least this (numerics.trap_gamma; 0: any)
   double trapGammaIon;  // the same for ionization electrons (numerics.trap_gamma_ion)
-  SourceV src;         // numerics.ionized_source_weight: table of this level (Simulation::sourceTable)
+  double trapQmax;      // heavier trapped particles join the beam list as pieces (Simulation::trapMaxCharge; 0: off)
+  int trapNmax;         // at most this many pieces (numerics.trap_split_max)
+  SourceV src;        // numerics.ionized_source_weight: table of this level (Simulation::sourceTable)
   ZetaView zv;   // longitudinal grid
   const int* cls;  // matrix class of slice n (FieldSolver::classOf)
   ExternalV ext;   // external fields (undulators)
@@ -2068,6 +2070,8 @@ Engine::Engine(Simulation& s) : sim(s), st((par::initDevice(), new EngineState))
   P.trapExtra = (sim.cfg.numerics.trap_advance - 1.0) * sim.Delta;
   P.trapGamma = sim.cfg.numerics.trap_gamma;
   P.trapGammaIon = sim.cfg.numerics.trap_gamma_ion;
+  P.trapQmax = sim.trapMaxCharge();
+  P.trapNmax = sim.cfg.numerics.trap_split_max;
   P.src = sim.src;
   P.theta = sim.cfg.numerics.theta;
   P.zv = ZetaView{Nz, sim.zg.uniform ? 1 : 0, sim.zg.h, E.zz.data(), E.zhs.data(), E.zzc.data(), E.zwlo.data(),
@@ -2182,6 +2186,23 @@ Engine::Engine(Simulation& s) : sim(s), st((par::initDevice(), new EngineState))
   par::fence();
 }
 
+long Engine::trapSplitExtra(const Simulation& sim, size_t nFresh, long nOther) {
+  const double qmax = sim.trapMaxCharge();
+  const int nmax = sim.cfg.numerics.trap_split_max;
+  if (!(qmax > 0.0) || nmax <= 1) return 0;
+  long x = nOther * long(nmax - 1);
+  for (size_t k = 0; k < nFresh && k < sim.stream.size(); ++k) {
+    const Particle& p = sim.stream[k];
+    x += trapPieces(p.q, qmax, nmax) - 1;
+    if (isIon(p.sp) && p.sp != SPECIES_TRAPPED_ION) {
+      const auto& I = sim.cfg.ions[ionIndex(p.sp)];
+      x += trapPieces(I.Zmax * p.w, qmax, nmax) - trapPieces(p.q, qmax, nmax);  // the ion at higher charge
+      if (I.ionization) x += long(std::max(0, I.Zmax - p.Zi)) * (trapPieces(p.w, qmax, nmax) - 1);
+    }
+  }
+  return x;
+}
+
 // ----------------------------------------------------------------------------
 //  one step s^0 -> s^1 (Simulation::step)
 // ----------------------------------------------------------------------------
@@ -2193,6 +2214,8 @@ void Engine::step() {
   E.P.trapExtra = (sim.cfg.numerics.trap_advance - 1.0) * sim.Delta;
   E.P.trapGamma = sim.cfg.numerics.trap_gamma;
   E.P.trapGammaIon = sim.cfg.numerics.trap_gamma_ion;
+  E.P.trapQmax = sim.trapMaxCharge();
+  E.P.trapNmax = sim.cfg.numerics.trap_split_max;
   E.P.src = sim.src;
   E.P.rWall = sim.rWall;
   E.P.theta = sim.cfg.numerics.theta;
@@ -2288,7 +2311,7 @@ void Engine::step() {
   if (iters > 1) E.backup.reserve(streamCap);
   E.born.reserve(bornCap + 1);
   E.pnext.reserve(streamCap);
-  E.beam.reserve(size_t(E.nBeam) + streamCap, true);
+  E.beam.reserve(size_t(E.nBeam) + streamCap + size_t(trapSplitExtra(sim, nFresh, E.nPprev)), true);
   E.beamTmp.reserve(E.beam.capacity());
   par::upload(E.stream.data(), sim.stream.data(), nFresh);
   {
@@ -2769,9 +2792,21 @@ void Engine::march(const MarchSpec& ms) {
         else if (isIonizationElectron(t.sp)) t.sp = SPECIES_TRAPPED_IONIZED_BASE - ionizedIndex(t.sp);
         else if (isIon(t.sp)) t.sp = SPECIES_TRAPPED_ION;
         // whole window: on the beam list; MPI block: to the list of trapped particles (the host routes them)
-        const int j = par::atomicFetchAdd(&cnt[blockMode ? C_TRAP : C_BEAM], 1);
-        if (j < beamCap) beamL[j] = t; else cnt[C_OVERFLOW] = 1;
-        depositBeam(P, c1b, t);
+        // heavy ones as pieces over their radial cell (numerics.trap_max_charge, Simulation::trapToBeam)
+        const int np = trapPieces(t.q, P.trapQmax, P.trapNmax);
+        double h = 0.0;
+        if (np > 1) {
+          const double r = sqrt(t.x * t.x + t.y * t.y);
+          int a = GridV::upper(P.g.rho, P.N + 1, r) - 1;
+          a = a < 0 ? 0 : (a > P.N - 1 ? P.N - 1 : a);
+          h = P.g.rho[a + 1] - P.g.rho[a];
+        }
+        const int j = par::atomicFetchAdd(&cnt[blockMode ? C_TRAP : C_BEAM], np);
+        for (int k = 0; k < np; ++k) {
+          const Particle u = trapPiece(t, k, np, h);
+          if (j + k < beamCap) beamL[j + k] = u; else cnt[C_OVERFLOW] = 1;
+          depositBeam(P, c1b, u);
+        }
         par::atomicAddU64(&lcnt[L_TRAPPED], 1ULL);
       } else {
         const int j = par::atomicFetchAdd(&cnt[C_PNEXT], 1);
@@ -3122,6 +3157,8 @@ void Engine::pushBeams(std::vector<Particle>& ps, double lowZ, double wMean, std
   E.P.trapExtra = (sim.cfg.numerics.trap_advance - 1.0) * sim.Delta;
   E.P.trapGamma = sim.cfg.numerics.trap_gamma;
   E.P.trapGammaIon = sim.cfg.numerics.trap_gamma_ion;
+  E.P.trapQmax = sim.trapMaxCharge();
+  E.P.trapNmax = sim.cfg.numerics.trap_split_max;
   E.P.src = sim.src;
   E.P.rWall = sim.rWall;
   E.P.theta = sim.cfg.numerics.theta;  const Params P = E.P;
@@ -3154,6 +3191,8 @@ void Engine::depositBeams(const std::vector<Particle>& ps, Curr which) {
   E.P.trapExtra = (sim.cfg.numerics.trap_advance - 1.0) * sim.Delta;
   E.P.trapGamma = sim.cfg.numerics.trap_gamma;
   E.P.trapGammaIon = sim.cfg.numerics.trap_gamma_ion;
+  E.P.trapQmax = sim.trapMaxCharge();
+  E.P.trapNmax = sim.cfg.numerics.trap_split_max;
   E.P.src = sim.src;
   E.P.theta = sim.cfg.numerics.theta;  const Params P = E.P;
   const size_t n = ps.size();
@@ -3247,6 +3286,8 @@ void Engine::marchBlock(const BlockMarch& bm) {
   E.P.trapExtra = (sim.cfg.numerics.trap_advance - 1.0) * sim.Delta;
   E.P.trapGamma = sim.cfg.numerics.trap_gamma;
   E.P.trapGammaIon = sim.cfg.numerics.trap_gamma_ion;
+  E.P.trapQmax = sim.trapMaxCharge();
+  E.P.trapNmax = sim.cfg.numerics.trap_split_max;
   E.P.src = sim.src;
   E.P.rWall = sim.rWall;
   E.P.theta = sim.cfg.numerics.theta;
@@ -3269,7 +3310,7 @@ void Engine::marchBlock(const BlockMarch& bm) {
   if (sim.cfg.numerics.iterations > 1) E.backup.reserve(streamCap);
   E.born.reserve(bornCap + 1);
   E.pnext.reserve(streamCap);
-  E.trapList.reserve(streamCap);
+  E.trapList.reserve(streamCap + trapSplitExtra(sim, ns, 0));
   par::upload(E.stream.data(), sim.stream.data(), ns);
   E.hcnt[C_STREAM] = int(ns);
   E.hcnt[C_BORN] = 0;
