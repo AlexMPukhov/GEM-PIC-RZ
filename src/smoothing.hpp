@@ -54,6 +54,8 @@ class SourceFilter {
   const std::vector<Banded5>& vectorFactors() const { return V; }
   // k = 0: sub-diagonal a, 1: cp, 2: 1/den (Thomas factors of the scalar filter), per mode
   const std::vector<std::vector<double>>& scalarFactors(int k) const { return k == 0 ? Sa : (k == 1 ? Scp : Sden); }
+  // k = 0: sub-diagonal, 1: diagonal, 2: super-diagonal of the scalar filter matrix, per mode (partition method)
+  const std::vector<std::vector<double>>& scalarMatrix(int k) const { return k == 0 ? Sa : (k == 1 ? Sb : Sc); }
   int N = 0, M = 0;
 
  private:
