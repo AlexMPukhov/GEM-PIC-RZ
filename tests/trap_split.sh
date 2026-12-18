@@ -11,8 +11,8 @@
 #   3. serial = <backend> with the split (to rounding; cuda: atomic order).
 #   4. (with <mpiexec>) MPI pipeline: 1 rank pipelined = serial (identical), 3 ranks = serial; with <gpu-emulation exe>
 #      also the march of the blocks on the device (Engine::marchBlock), 3 ranks = serial.
-#   5. numerics.trap_max_charge = auto: the run summary gives the limit 2 pi (c/omega_p) dr_min dz n0 / (ppc_r ppc_phi)
-#      (computed here independently) and the run splits.
+#   5. numerics.trap_max_charge = auto (default): the run summary gives the limit 2 pi (c/omega_p) dr_min dz n0 /
+#      (ppc_r ppc_phi) (computed here independently); all trapped electrons of this deck are lighter: identical to off.
 # usage: sh tests/trap_split.sh <gempic_rz> <compare_columns> <backend: serial | openmp | cuda> [<mpiexec> [<gpuemu exe>]]
 set -e
 abspath() { (cd "$(dirname "$1")" && echo "$(pwd)/$(basename "$1")"); }
@@ -117,7 +117,9 @@ awk -v got="$got" 'BEGIN {
   d = (got - q) / q; if (d < 0) d = -d
   printf "  5. auto: limit %s pC, expected %.4g pC (c/omega_p = %.4f um)\n", got, q, rp
   exit !(got != "" && d < 1e-3) }'
-awk '!/^#/ && $8 == -1 { k = $4 " " $5 " " $6 " " $3; n[k]++ } END { for (k in n) if (n[k] > 1) s++; print "     groups split at step 8:", s + 0; exit !(s > 10) }' auto/beam_00008.txt
+# the trapped electrons of this deck are all lighter (they come from r < 3 um, dr = dr_min): nothing is split
+awk -v L="$got" '!/^#/ && $8 == -1 && -$7 > m { m = -$7 } END { printf "     heaviest trapped %.3g pC < limit: identical to off\n", m; exit !(m > 0 && m < L) }' off/beam_00010.txt
+for f in bunches.txt axis_00010.txt beam_00010.txt; do cmp off/$f auto/$f; done
 
 cd - > /dev/null
 rm -rf "$WORK"
