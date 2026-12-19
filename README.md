@@ -798,7 +798,10 @@ in the third digit, a little later the trapped charge by whole macroparticles, a
 very different emittances. This is no algorithmic difference between the backends (the serial code and OpenMP agree
 until the rounding differences reach a trapping decision); it is the shot noise of a few heavy macroparticles.
 
-- `numerics.trap_max_charge` (default `auto`): a trapped macroparticle heavier than the limit joins the beam list
+The split does not replace radial resolution: with the fine region covering the bubble sheath the trapped charge of
+such a case fell about 7 times. Keep the fine region at least out to the bubble radius.
+
+- `numerics.trap_max_charge` (default `auto`, on): a trapped macroparticle heavier than the limit joins the beam list
   as n = ⌈|q|/limit⌉ pieces (at most `trap_split_max`, default 64), each q/n, with the same momentum and ζ, spread
   over its radial cell along its radial direction (r + ((k + ½)/n − ½)·h, h the cell width, at most 2r). Charge,
   momentum, current and the centre of charge stay those of the macroparticle; no piece moves in ζ, so none lands in
