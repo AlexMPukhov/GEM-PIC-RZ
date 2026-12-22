@@ -229,7 +229,7 @@ deck of the skill for 3 steps with the real executable. Details and the result o
 | `tests/undulator.sh`, `tests/undulator.deck` | undulator radiation: energy, spectrum and slippage against the far-field radiation integral (`tools/undulator_radint.py`) |
 | `tests/smoothing.sh` | `plasma.smooth_length`: a → 0 gives the reference, the axis density spike is capped, the fields ahead of the bubble back hardly change, parallel backend = serial |
 | `tests/flying_focus_beat.sh` | flying focus of two luminal Bessel components (J0 + J1 e^{±iφ}; circular polarization with both helicities in m ≤ 1, linear with m = 2) against the analytic field: E_x in the plane y = 0 and the intensity maximum that turns around the axis (`check_physics ffbeat`) |
-| `tests/lasy.sh`, `tests/lasy_files.py` | LASY files: import against the built-in Gaussian (thetaMode, cartesian, circular), exact propagation, export and re-import (read by LASY if installed), boundary injection against the built-in flying focus |
+| `tests/lasy.sh`, `tests/lasy_files.py`, `tests/test_laser_far.cpp` | LASY files: import against the built-in Gaussian (thetaMode, cartesian, circular), exact propagation (at every radius against the angular spectrum), export and re-import (read by LASY if installed), boundary injection against the built-in flying focus |
 | `tests/energy_spread.sh`, `tests/energy_spread.py` | dE/E of `bunches.txt` against the particle data (two-pass, extended precision): γ = 1000, dE/E from 0 to 2 × 10⁻⁵, the printed value must be the rounded reference |
 | `tests/long_wake.sh`, `tests/long_wake.deck` | long linear plasma wake (`numerics.predictor`): k_p amplitude of the on-axis E_z against the linear theory, no growth from step to step; the old prediction (`level`) must grow, per backend |
 | `tests/quad_edges.sh` | element edges inside the sub-steps of the beam push: a FODO of six quadrupoles with the edges off the 5 mm sub-steps and a hard-edge solenoid against the linear optics of `tests/transport_expect.awk` (README "Corrections", item 10) |
@@ -272,7 +272,8 @@ output { lasy = true }                    # diag/lasy/laser_NNNNN.h5 at z_end, r
   fields pass it. That is exactly LASY's representation (the envelope at a plane versus time), so a file is a level
   of the code, with all its spatio-temporal structure and its absolute carrier phase.
 - **Import:** at the file's plane the envelope is interpolated; at another plane (`file_z`) it is propagated
-  exactly, per azimuthal mode (Hankel transform, exact for the interpolant) and frequency (FFT), in vacuum or a
+  exactly, per azimuthal mode (Hankel transform, exact for the interpolant; its inverse a Fourier–Bessel series, without
+  background far from the axis) and frequency (FFT), in vacuum or a
   uniform plasma. Thetamode (any number of modes) and cartesian files.
 - **Boundary injection** (`inject = boundary`): the field is also fed through the radial absorber layer at every
   step (total field / scattered field, as the `flying_focus` block), so converging waves of real optics come in from
@@ -282,7 +283,8 @@ output { lasy = true }                    # diag/lasy/laser_NNNNN.h5 at z_end, r
 - **Checks** (ctest `lasy`): built-in Gaussian vs the same pulse from a file (1.2·10⁻⁴ of the peak), exact
   propagation vs the paraxial Gaussian (0.1 % in the peak), export → re-import (7·10⁻⁴), and the luminal Bessel
   pulse of the `flying_focus` block given as a file with `inject = boundary` vs the built-in flying focus after
-  0.3 mm (peak 0.25 %, rms 1.3·10⁻³). LASY reads the exported files. All backends give the same fields.
+  0.3 mm (peak 0.25 %, rms 1.3·10⁻³). Propagated field at every radius vs the exact angular spectrum, orders 0–2, up to
+  three Rayleigh lengths: 4.3·10⁻⁴ of the peak for dr/w = 1/40, second order in dr; 1·10⁻¹⁰ outside the pulse. LASY reads the exported files. All backends give the same fields.
 
 ## Density profiles from files (gas jets, hydro codes)
 

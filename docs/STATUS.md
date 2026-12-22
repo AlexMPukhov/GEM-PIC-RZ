@@ -226,3 +226,12 @@ documentation is `README.md`. Moved here from `CLAUDE.md` on 2026-12-10, text un
   (Pukhov & Kostyukov, PRE 77, 025401 (2008), for a driver at c). Driver emittance, bucket number and design
   gradient of the example are Claude's choices for a demonstration, not Alexander's 2023 set-up: ask him.
   Known limit: a slow bunch with its own space charge needs Delta (1/beta - 1) << sigma_z (README).
+- **File lasers far from the axis** (branch `lasy-far-field`, 2026-12-22): the inverse Hankel transform of
+  `LaserFileField` was a sum on uniform kappa with Gregory end weights; its end-point error at kappa = 0 grows with
+  r. Measured for a pulse with w0 = 8 um (file radius 40 um, dr = 0.2 um) one Rayleigh length before focus: 1.4e-2 of
+  the peak at r = 30-40 um, 1.0e-2 at 60-80 um where the field is zero (orders 1, 2: 8e-3, 1e-3); near the axis
+  2e-4. It affected every propagated file laser (`file_z` != 0, `inject = boundary`), not a file used at its own
+  plane. Now a Fourier-Bessel series (kappa_p = j_(nu,p) / Rb, Rb = 2 (Rf + Rn), per azimuthal order; same method
+  as in QUARZ): 7e-7 and 1e-10; the rest is the interpolation of the file, second order in its dr. Run time of the
+  boundary injection unchanged (14.0 s against 14.9 s, flying focus from a file, 24 threads: twice the wavenumbers,
+  but the Bessel functions are computed once per |k|). ctest lasy part 5 (tests/test_laser_far.cpp).

@@ -246,7 +246,9 @@ holds the file's time τ = t_center + zeta_center − ζ. The carrier keeps its 
 - **At another plane** (`file_z` ≠ 0): the field at z = 0 is computed by the exact propagation of every plane wave,
   per azimuthal mode a Hankel transform and in time an FFT, k_z = (ω² − ω_p² − k⊥²)^{1/2}, without paraxial
   approximation. E.g. a file at the focus with `file_z = 1 mm` starts the pulse 1 mm before its focus. The forward
-  transform integrates the interpolant exactly (no quadrature error at the axis).
+  transform integrates the interpolant exactly (no quadrature error at the axis); the inverse transform is a
+  Fourier–Bessel series in a disk of radius 2 (R_file + max(R_file, r_max)), exact while the pulse stays inside it: no background far from the axis. What remains is the interpolation
+  of the file in r, about 0.4 (dr/w)² of the peak for a spot w (dr: radial step of the file).
 - **Through the boundary** (`inject = boundary`): as for the `flying_focus` block, the field is also fed through
   the radial absorber layer at every step (total field / scattered field): in r_absorber < r < r_max, R relaxes to the
   incident field of the level, computed with the same propagator (in vacuum or in `background_density`). This brings
@@ -283,7 +285,10 @@ Checks (`tests/lasy.sh`, ctest `lasy`): a Gaussian at focus from a thetaMode fil
 back to z = 0, its peak agrees with the paraxial Gaussian started before focus to 0.1 %; the exported level read back
 gives the same field to 7·10⁻⁴; the luminal Bessel pulse of the `flying_focus` block written as a file and fed with
 `inject = boundary` reproduces the built-in flying focus after 0.3 mm (peak 0.25 %, rms of the on-axis E_x
-difference 1.3·10⁻³, 0.5 mm: 0.3 % / 1.4·10⁻³). Serial, OpenMP, the emulated GPU and the MPI pipeline give the same fields.
+difference 1.3·10⁻³, 0.5 mm: 0.3 % / 1.4·10⁻³). At every radius, also far from the axis
+(`tests/test_laser_far.cpp`): azimuthal orders 0, 1, 2 at one and three Rayleigh lengths from the focus, in vacuum and
+plasma, against the exact angular spectrum: error ≤ 4.3·10⁻⁴ of the peak for dr/w = 1/40 (four times smaller for
+dr/w = 1/80), and 1·10⁻¹⁰ outside the pulse (until 2026-12-22: 1·10⁻², growing with r). Serial, OpenMP, the emulated GPU and the MPI pipeline give the same fields.
 
 ## `analytic_laser` (0 … N blocks)
 
