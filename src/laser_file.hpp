@@ -19,7 +19,8 @@
 //  At another level s the field follows from the exact propagation of every
 //  plane wave (omega, k_perp) in vacuum or a uniform plasma,
 //      k_z = sqrt(omega^2 - omega_p^2 - k_perp^2),   phase e^{i (k_z - omega)(s - z_f)}
-//  at fixed tau (azimuthal modes: Hankel transforms, time: FFT).
+//  at fixed tau (azimuthal modes: Hankel transforms, the inverse as a
+//  Fourier-Bessel series; time: FFT).
 //  The forward field of the code is R = 2 E_perp, L = 0.
 // ============================================================================
 #pragma once
@@ -103,9 +104,11 @@ class LaserFileField {
   // spectral representation (prepared on first use)
   mutable bool prepared = false;
   mutable int nt2 = 0, qlo = 0, nq = 0, nk = 0;
-  mutable double Tstart = 0, dOm = 0, dk = 0;
+  mutable double Tstart = 0, dOm = 0;
   mutable std::vector<cd> G;       // [(a * nq + q) * nk + p]: Hankel-FFT coefficients x inverse weights (a: active)
-  mutable std::vector<double> beta;// [q * nk + p]: k_z - omega (propagating), NaN: dropped
+  mutable std::vector<int> orders, iord;  // Hankel orders nu = |k| in use; index into it of every active mode
+  mutable std::vector<double> kap; // [o * nk + p]: transverse wavenumbers j_(nu,p) / Rb of the order orders[o]
+  mutable std::vector<double> beta;// [(o * nq + q) * nk + p]: k_z - omega (propagating), NaN: dropped
   void prepare() const;
   void interp(double r, double t, cd* a) const;  // envelope modes at (r, t) by linear interpolation
 };

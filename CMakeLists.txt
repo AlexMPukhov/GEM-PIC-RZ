@@ -414,7 +414,10 @@ if(GEMPIC_HAVE_HDF5)
   add_test(NAME flying_focus_beat
     COMMAND sh ${CMAKE_SOURCE_DIR}/tests/flying_focus_beat.sh $<TARGET_FILE:gempic_rz> $<TARGET_FILE:check_physics>)
   # lasers from and to LASY envelope files: import, exact propagation, boundary injection, export
-  add_test(NAME lasy COMMAND sh ${CMAKE_SOURCE_DIR}/tests/lasy.sh $<TARGET_FILE:gempic_rz>)
+  # (test_laser_far: the propagated field at every radius against the exact angular spectrum)
+  add_executable(test_laser_far tests/test_laser_far.cpp)
+  target_link_libraries(test_laser_far gemcore)
+  add_test(NAME lasy COMMAND sh ${CMAKE_SOURCE_DIR}/tests/lasy.sh $<TARGET_FILE:gempic_rz> $<TARGET_FILE:test_laser_far>)
   set_tests_properties(lasy PROPERTIES SKIP_RETURN_CODE 77)
   # self-fields of a thin, intense, low-gamma ring (numerics.beam_consistent, theta_stiff) against exact
   # field relations and a long-beam shell model, per backend

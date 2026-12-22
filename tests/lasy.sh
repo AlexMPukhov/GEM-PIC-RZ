@@ -8,10 +8,12 @@
 #      level (2e-3 of the peak); with LASY installed, lasy.profiles.FromOpenPMDProfile reads the file
 #   4. inject = boundary: the luminal Bessel pulse of the flying_focus block, given as a file and fed through the
 #      absorber layer, reproduces the built-in flying focus after 0.3 mm (peak 1 %, rms of E_x 3e-3)
-# usage: sh tests/lasy.sh <gempic_rz>     (exit 77: skipped, needs python3 with numpy and h5py)
+#   5. the propagated field at every radius, also far from the axis, one and three Rayleigh lengths from the focus,
+#      azimuthal orders 0, 1, 2, vacuum and plasma, against the exact angular spectrum (tests/test_laser_far.cpp)
+# usage: sh tests/lasy.sh <gempic_rz> <test_laser_far>     (exit 77: skipped, needs python3 with numpy and h5py)
 set -e
 abspath() { (cd "$(dirname "$1")" && echo "$(pwd)/$(basename "$1")"); }
-EXE=$(abspath "$1"); shift
+EXE=$(abspath "$1"); FAR=$(abspath "$2"); shift 2
 SRC=$(cd "$(dirname "$0")/.." && pwd)
 python3 -c "import numpy, h5py" 2>/dev/null || { echo "lasy test skipped: needs python3 with numpy and h5py"; exit 77; }
 WORK=$(mktemp -d)
@@ -82,6 +84,9 @@ check "flying focus from a file: peak E_x on the axis" "$(peak fflasy/axis_00030
 paste ffref/axis_00030.txt fflasy/axis_00030.txt | awk '!/^#/ { d = $2 - $7; s += d * d; n++ }
   END { r = sqrt(s / n); printf "  flying focus from a file: rms of the E_x difference = %.2e (tolerance 3e-3)", r;
         if (r <= 3e-3) print "  ok"; else { print "  FAILED"; exit 1 } }'
+# ---- 5. far from the axis
+"$FAR" far.h5
+"$FAR" far_fine.h5
 cd - > /dev/null
 rm -rf "$WORK"
 echo "LASY test passed"

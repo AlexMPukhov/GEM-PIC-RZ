@@ -16,16 +16,27 @@ namespace gem {
 
 namespace {
 const cd I1(0.0, 1.0);
-// weights of a trapezoidal rule on [0, (n-1) h] (units of h) with Gregory's corrections at the left end, up to
-// the 4th differences: the integrands of the Hankel transforms, r f(r) and kappa F(kappa), are odd at 0, where
-// the plain trapezoid has an error O(h^2) (Euler-Maclaurin); the right end is where the data have died out
-double gregoryLeft(int p, int n) {
-  double w = (p == 0 || p == n - 1) ? 0.5 : 1.0;
-  if (n < 10) return w;
-  const double a1 = 1.0 / 12, a2 = -1.0 / 24, a3 = 19.0 / 720, a4 = -3.0 / 160;
-  const double c[5] = {-a1 + a2 - a3 + a4, a1 - 2 * a2 + 3 * a3 - 4 * a4, a2 - 3 * a3 + 6 * a4, a3 - 4 * a4, a4};
-  if (p < 5) w += c[p];
-  return w;
+// The first n positive zeros of J_nu (integer nu >= 0): bracketed by steps of 0.5 (the zeros are > 3 apart, the
+// first one is > nu), then Newton with J' = nu J_nu / x - J_{nu+1}
+std::vector<double> besselZeros(int nu, int n) {
+  std::vector<double> z;
+  auto f = [&](double x) { return std::cyl_bessel_j(double(nu), x); };
+  double a = std::max(0.5, double(nu)), fa = f(a);
+  while (int(z.size()) < n) {
+    const double b = a + 0.5, fb = f(b);
+    if ((fa > 0) != (fb > 0)) {
+      double x = a + 0.5 * fa / (fa - fb);
+      for (int it = 0; it < 20; ++it) {
+        const double fx = f(x), d = fx / (nu / x * fx - std::cyl_bessel_j(nu + 1.0, x));
+        x -= d;
+        if (std::fabs(d) < 1e-14 * x) break;
+      }
+      z.push_back(x);
+    }
+    a = b;
+    fa = fb;
+  }
+  return z;
 }
 
 // Weights W_j of the forward Hankel transform F(kappa) = int f(r) J_nu(kappa r) r dr = sum_j W_j f_j of the data
@@ -421,41 +432,64 @@ void LaserFileField::prepare() const {
   if (smax < smin) throw std::runtime_error("laser file: no propagating frequency in the spectrum");
   qlo = smin;
   nq = smax - smin + 1;
-  // Hankel grid: kappa_p = p dk; the sampling is periodic in r with 2 pi / dk: keep the images beyond the
-  // radii in use (file radius R_f + the larger of R_f and the largest radius evaluated), with a margin of 2
+  // Inverse Hankel transform of order nu as a Fourier-Bessel series in a disk of radius Rb:
+  //   f(r) = sum_p w_p F(kappa_p) J_nu(kappa_p r),  kappa_p = j_(nu,p) / Rb,  w_p = 2 / (Rb J_{nu+1}(j_(nu,p)))^2,
+  // exact for a pulse inside Rb (R_f: file radius, R_n: the larger of R_f and the largest radius evaluated). A sum on
+  // uniform kappa has an end-point error at kappa = 0 that grows with r (1e-2 of the peak at the largest radius).
   const double Rf = r0 + (nr - 1) * dr, Rn = std::max(Rf, rNeed);
-  dk = 2.0 * PI / (2.0 * (Rf + Rn));
+  const double Rb = 2.0 * (Rf + Rn);
   const double wmax = omegaL + (qlo + nq - 1) * dOm;
   const double kmax = std::min(PI / dr, std::sqrt(std::max(0.0, wmax * wmax - P.background)));
-  nk = std::max(2, int(std::floor(kmax / dk)) + 1);
-  G.assign(size_t(na) * nq * nk, cd(0.0));
-  for (int a = 0; a < na; ++a) {
-    const int order = std::abs(active[a] - K);
-#pragma omp parallel for schedule(dynamic)
+  nk = std::max(2, int(kmax * Rb / PI));
+  orders.clear();
+  iord.assign(na, 0);
+  for (int a = 0; a < na; ++a) {  // the modes +k and -k share the order nu = |k|
+    const int nu = std::abs(active[a] - K);
+    size_t o = 0;
+    while (o < orders.size() && orders[o] != nu) ++o;
+    if (o == orders.size()) orders.push_back(nu);
+    iord[a] = int(o);
+  }
+  const int no = int(orders.size());
+  kap.assign(size_t(no) * nk, 0.0);
+  std::vector<double> wk(size_t(no) * nk);
+  for (int o = 0; o < no; ++o) {
+    const std::vector<double> z = besselZeros(orders[o], nk);
     for (int pk = 0; pk < nk; ++pk) {
-      const double kap = pk * dk, wk = gregoryLeft(pk, nk);
-      const std::vector<double> W = hankelWeights(order, kap, r0, dr, nr);
-      for (int q = 0; q < nq; ++q) {
-        const int qi = ((qlo + q) % nt2 + nt2) % nt2;
-        cd s = 0.0;
-        for (int j = 0; j < nr; ++j) s += F[(size_t(a) * nr + j) * nt2 + qi] * W[j];
-        G[(size_t(a) * nq + q) * nk + pk] = s * kap * dk * wk;  // inverse weights folded in
+      const double b = Rb * std::cyl_bessel_j(orders[o] + 1.0, z[pk]);
+      kap[size_t(o) * nk + pk] = z[pk] / Rb;
+      wk[size_t(o) * nk + pk] = 2.0 / (b * b);
+    }
+  }
+  G.assign(size_t(na) * nq * nk, cd(0.0));
+#pragma omp parallel for collapse(2) schedule(dynamic)
+  for (int o = 0; o < no; ++o)
+    for (int pk = 0; pk < nk; ++pk) {
+      const std::vector<double> W = hankelWeights(orders[o], kap[size_t(o) * nk + pk], r0, dr, nr);
+      for (int a = 0; a < na; ++a) {
+        if (iord[a] != o) continue;
+        for (int q = 0; q < nq; ++q) {
+          const int qi = ((qlo + q) % nt2 + nt2) % nt2;
+          cd s = 0.0;
+          for (int j = 0; j < nr; ++j) s += F[(size_t(a) * nr + j) * nt2 + qi] * W[j];
+          G[(size_t(a) * nq + q) * nk + pk] = s * wk[size_t(o) * nk + pk];  // inverse weights folded in
+        }
       }
     }
-  }
-  beta.assign(size_t(nq) * nk, std::numeric_limits<double>::quiet_NaN());
-  for (int q = 0; q < nq; ++q) {
-    const double w = omegaL + (qlo + q) * dOm;
-    for (int pk = 0; pk < nk; ++pk) {
-      const double kz2 = w * w - P.background - pk * dk * pk * dk;
-      if (w > 0 && kz2 > 0) beta[size_t(q) * nk + pk] = std::sqrt(kz2) - w;
+  beta.assign(size_t(no) * nq * nk, std::numeric_limits<double>::quiet_NaN());
+  for (int o = 0; o < no; ++o)
+    for (int q = 0; q < nq; ++q) {
+      const double w = omegaL + (qlo + q) * dOm;
+      for (int pk = 0; pk < nk; ++pk) {
+        const double kp = kap[size_t(o) * nk + pk], kz2 = w * w - P.background - kp * kp;
+        if (w > 0 && kz2 > 0) beta[(size_t(o) * nq + q) * nk + pk] = std::sqrt(kz2) - w;
+      }
     }
-  }
   const double lam = 2.0 * PI / omegaL;
   info.push_back("propagator: FFT " + std::to_string(nt2) + " points (band " + std::to_string(nq) + " frequencies, " +
                  fmt("omega/omega_L = %.3f .. %.3f", (omegaL + qlo * dOm) / omegaL, wmax / omegaL) + "), " +
-                 std::to_string(nk) + " transverse wavenumbers" + fmt(" (k_perp <= %.3g k_L, dk = %.3g / lambda_L)",
-                 kmax / omegaL, dk * lam));
+                 std::to_string(nk) + " transverse wavenumbers" +
+                 fmt(" (k_perp <= %.3g k_L, Fourier-Bessel series in r < %.4g lambda_L)", kmax / omegaL, Rb / lam));
 }
 
 void LaserFileField::field(double s, const std::vector<double>& radii, const std::vector<double>& zetas, int comp,
@@ -478,20 +512,23 @@ void LaserFileField::field(double s, const std::vector<double>& radii, const std
   prepare();
   const int na = int(active.size());
   const double ds = s - P.file_z;
-  std::vector<cd> ph(size_t(nq) * nk);
+  const int no = int(orders.size());
+  std::vector<cd> ph(beta.size());
   for (size_t k = 0; k < ph.size(); ++k) ph[k] = std::isnan(beta[k]) ? cd(0.0) : std::polar(1.0, beta[k] * ds);
   const double Twin = nt2 * dt, norm = 1.0 / nt2;
 #pragma omp parallel for schedule(dynamic)
   for (int i = 0; i < nrad; ++i) {
-    // H[a][q] = sum_p G J(kappa_p r) e^{i beta (s - z_f)}
+    // H[a][q] = sum_p G J_nu(kappa_p r) e^{i beta (s - z_f)}
     std::vector<cd> H(size_t(na) * nq, cd(0.0)), a(NK), Rr(M1), Rp(M1);
-    std::vector<double> J(nk);
+    std::vector<double> Jn(size_t(no) * nk);
+    for (int o = 0; o < no; ++o)
+      for (int pk = 0; pk < nk; ++pk)
+        Jn[size_t(o) * nk + pk] = std::cyl_bessel_j(double(orders[o]), kap[size_t(o) * nk + pk] * radii[i]);
     for (int ai = 0; ai < na; ++ai) {
-      const int order = std::abs(active[ai] - K);
-      for (int pk = 0; pk < nk; ++pk) J[pk] = std::cyl_bessel_j(double(order), pk * dk * radii[i]);
+      const double* J = &Jn[size_t(iord[ai]) * nk];
       for (int q = 0; q < nq; ++q) {
         const cd* g = &G[(size_t(ai) * nq + q) * nk];
-        const cd* e = &ph[size_t(q) * nk];
+        const cd* e = &ph[(size_t(iord[ai]) * nq + q) * nk];
         cd sum = 0.0;
         for (int pk = 0; pk < nk; ++pk) sum += g[pk] * e[pk] * J[pk];
         H[size_t(ai) * nq + q] = sum;
