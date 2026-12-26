@@ -673,7 +673,7 @@ GEM_HD inline void pushBeamParticle(const Params& P, const FieldsV& F, Particle&
     if (vz < P.vz_min) {
       p.status = 3;
       par::atomicAddU64(&lcnt[L_RESTREAM], 1ULL);
-      if (isTrappedElectron(p.sp)) par::atomicAddU64(&lcnt[L_RESTREAM_TRAPPED], 1ULL);
+      if (p.sp == SPECIES_TRAPPED) par::atomicAddU64(&lcnt[L_RESTREAM_TRAPPED], 1ULL);
       break;
     }
     const double dt = dz / vz;

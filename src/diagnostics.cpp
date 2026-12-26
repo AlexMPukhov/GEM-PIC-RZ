@@ -276,20 +276,20 @@ void Simulation::report(const DiagSums& D, bool files) {
 }
 
 
-// Electrons that go from the stream to the beam list and back were not trapped: they quiver in an intense laser pulse
+// Plasma electrons that go to the beam list and back were not trapped: usually they quiver in an intense laser pulse
 // across numerics.trap_gamma. The current of the two lists does not join at the hand-over and the beam list deposits a
 // particle once per level, many cells of zeta apart for such electrons: spurious short-wavelength fields (README,
-// "Bubble closure"). Printed once, when the returned ones are at least 100 and 10 % of those on the beam list.
+// "Electrons that quiver across trap_gamma"). Printed once, when the returned ones are at least 100 and 10 % of those on
+// the beam list. Ionization electrons are not counted: a dilute dopant returns many without a visible effect.
 void Simulation::warnRestreamed(const DiagSums& D) {
   if (restreamWarned || n_restreamed_trapped < 100) return;
-  size_t n = statsOf(D, SPECIES_TRAPPED).n;
-  for (size_t s = 0; s < cfg.ions.size(); ++s) n += statsOf(D, SPECIES_TRAPPED_IONIZED_BASE - int(s)).n;
+  const size_t n = statsOf(D, SPECIES_TRAPPED).n;
   if (10 * size_t(n_restreamed_trapped) < n) return;
   restreamWarned = true;
-  std::printf("WARNING: %ld electrons went from the plasma to the beam list and back (%zu are on it now): they are not "
-              "trapped, but quiver in the laser across numerics.trap_gamma = %.4g. This makes spurious short-wavelength "
-              "fields. Set trap_gamma well above 1 + a^2/2 for the largest |a| of the run, which self-steepening and "
-              "self-focusing can raise well above the initial a0 (now |Ex|max = %.3g, 1 + |Ex|max^2/2 = %.3g)\n",
+  std::printf("WARNING: %ld plasma electrons went to the beam list and back (%zu are on it now): they were not trapped. "
+              "Usually they quiver in the laser across numerics.trap_gamma = %.4g, which makes spurious short-wavelength "
+              "fields. Set trap_gamma well above 1 + a^2/2 for the largest |a| of the run; self-steepening and "
+              "self-focusing can raise |a| well above the initial a0 (now |Ex|max = %.3g, 1 + |Ex|max^2/2 = %.3g)\n",
               n_restreamed_trapped, n, cfg.numerics.trap_gamma, D.maxEx, 1.0 + 0.5 * D.maxEx * D.maxEx);
 }
 

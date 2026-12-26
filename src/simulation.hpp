@@ -127,7 +127,7 @@ class Simulation {
   double s0 = 0.0;
   int step_no = 0;
   long n_restreamed = 0, n_trapped_total = 0;
-  long n_restreamed_trapped = 0;  // of n_restreamed: electrons that came from the stream (since the start or restart)
+  long n_restreamed_trapped = 0;  // of n_restreamed: electrons of the plasma (since the start or restart)
   bool restreamWarned = false;    // warnRestreamed has printed its warning
   void warnRestreamed(const DiagSums& D);
   std::vector<Particle> pending;      // particles joining the current march at their zeta (they wait

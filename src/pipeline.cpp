@@ -97,7 +97,7 @@ class PipelineRun {
   std::vector<cd> predBelowR, predBelowP;  // filtered beam current of half-cell a-1 (prediction at slice a)
   int pf = 0;                              // passes of the beam-current filter
   int threads = 1;                         // OpenMP threads per rank (numerics.backend = openmp)
-  long long myRestreamed = 0, myTrapped = 0, myRestreamedTr = 0;  // (Tr: electrons that came from the stream)
+  long long myRestreamed = 0, myTrapped = 0, myRestreamedTr = 0;  // (Tr: electrons of the plasma)
   long baseRestreamed = 0, baseTrapped = 0, baseRestreamedTr = 0;
   std::chrono::steady_clock::time_point t0;
   int stepsDone = 0;
@@ -559,7 +559,7 @@ bool PipelineRun::pushBeamParticle(Particle& p, const Fields& F0, const Fields* 
     const double vz = p.uz / gm;
     if (vz < num.vz_min) {
       p.status = 3;
-      if (count) { ++myRestreamed; if (isTrappedElectron(p.sp)) ++myRestreamedTr; }
+      if (count) { ++myRestreamed; if (p.sp == SPECIES_TRAPPED) ++myRestreamedTr; }
       break;
     }
     const double dt = pdz / vz;
@@ -717,7 +717,7 @@ void PipelineRun::step(Buffer& F) {
     eng->pushBeams(L, lowZ, 0.0, cont);
     const size_t nOwn = S.beam.size();
     for (size_t i = 0; i < L.size(); ++i) {
-      if (L[i].status == 3) { ++myRestreamed; if (isTrappedElectron(L[i].sp)) ++myRestreamedTr; }
+      if (L[i].status == 3) { ++myRestreamed; if (L[i].sp == SPECIES_TRAPPED) ++myRestreamedTr; }
       if (cont[i]) continued(L[i], i >= nOwn);
       else afterPush(L[i], i >= nOwn);
     }
@@ -731,7 +731,7 @@ void PipelineRun::step(Buffer& F) {
     for (long long i = 0; i < (long long)S.beam.size(); ++i) {
       Particle& p = S.beam[size_t(i)];
       cont[size_t(i)] = push(p, false) ? 1 : 0;
-      if (p.status == 3) { ++restreamed; if (isTrappedElectron(p.sp)) ++restreamedTr; }
+      if (p.status == 3) { ++restreamed; if (p.sp == SPECIES_TRAPPED) ++restreamedTr; }
     }
     myRestreamed += restreamed;
     myRestreamedTr += restreamedTr;

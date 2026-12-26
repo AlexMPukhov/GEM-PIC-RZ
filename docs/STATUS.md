@@ -108,7 +108,8 @@ documentation is `README.md`. Moved here from `CLAUDE.md` on 2026-12-10, text un
   across `trap_gamma`", ctest trap_return_*). Electrons quivering in a self-steepened pulse crossed trap_gamma = 20, went to
   the beam list and back and made short-wavelength E_x. Cause (numbers in the README): the beam list deposits a point per
   level although such an electron slips many zeta cells per step, and the point at the hand-over repeats a part of the
-  path the stream has deposited. Done: run-time warning (Simulation::warnRestreamed, all backends and MPI), docs. The
+  path the stream has deposited. Done: run-time warning (Simulation::warnRestreamed, plasma
+  electrons only, all backends and MPI), docs. The
   deposit is unchanged. **Open, Alexander's decision (it changes the trapping criterion):** hand a streaming electron over
   only when its slip per step (1 - v_z) Delta / v_z is at most ~1 zeta cell. In an experiment this gave the result of
   trap_gamma = 1000 (to the printed digits), with trap_gamma = 20 and with 0. But it also delays real trapping: in tests/trap_split.deck

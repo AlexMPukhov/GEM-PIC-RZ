@@ -16,7 +16,7 @@ WORK=$(mktemp -d)
 cd "$WORK"
 export OMP_PROC_BIND=false
 D="$SRC/tests/trap_return.deck"
-W="to the beam list and back"
+W="plasma electrons went to the beam list and back"
 returned() { sed -n 's/.*from the beam list to streaming: //p' "$1"; }
 # rms share [%] of the axis E_x at |k| > 2.5 k0: 1 - (Fourier components up to 2.5 k0) / total, Hann window
 high() {

@@ -1132,7 +1132,7 @@ void Simulation::pushBeamParticle(Particle& p) {
       double vz = p.uz / gm;
       if (vz < cfg.numerics.vz_min) {
         p.status = 3;
-        if (wNew == 0.0) { ++n_restreamed; if (isTrappedElectron(p.sp)) ++n_restreamed_trapped; }
+        if (wNew == 0.0) { ++n_restreamed; if (p.sp == SPECIES_TRAPPED) ++n_restreamed_trapped; }
         break;
       }
       double dt = dz / vz;

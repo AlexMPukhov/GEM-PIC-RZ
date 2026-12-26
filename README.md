@@ -1043,10 +1043,11 @@ both matter: the share after 96 k0⁻¹ is 3.8 % without the repeated part, 2.2 
 0.45 % with both. More particles or a finer ζ cell do not help, because electrons of the same phase cross the threshold
 together; a more accurate beam push does not help either. A smaller step does, since the slip is proportional to Δ.
 
-**Warning:** when at least 100 electrons from the stream have returned from the beam list, and at least 10 % of the
-number that is on it, the run prints once `WARNING: … electrons went from the plasma to the beam list and back …` with
-the present |E_x|max and the γ it corresponds to. Repeat such a run with a higher `trap_gamma`. All returns (also those of
-bunch particles) are counted in the last line of the run. Ctest `trap_return_*`.
+**Warning:** when at least 100 plasma electrons have returned from the beam list, and at least 10 % of the number that is
+on it, the run prints once `WARNING: … plasma electrons went to the beam list and back …` with the present |E_x|max and
+the γ it corresponds to. Repeat such a run with a higher `trap_gamma`. Ionization electrons are not counted: in
+`examples/ionization_injection.deck` thousands return, and the short-wavelength E_x is not larger than without any
+hand-over (1.3 % against 1.6 %). All returns are counted in the last line of the run. Ctest `trap_return_*`.
 
 ## Thin, intense beams: consistent beam sources and per-mode implicitness
 
