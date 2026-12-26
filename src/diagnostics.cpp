@@ -259,6 +259,7 @@ void Simulation::report(const DiagSums& D, bool files) {
                 cfg.bunches[b].name.c_str(), s.n, cfg.units.codeToPC(s.Q), (s.gmean - 1.0) * MC2_MEV * cfg.bunches[b].mass, s.dgrel,
                 s.sx * um, s.ex * um, s.sz * um);
   }
+  warnRestreamed(D);
   std::fflush(stdout);
   writeBunchTable(D);
   writeIonizationTable(D);
@@ -274,6 +275,23 @@ void Simulation::report(const DiagSums& D, bool files) {
   for (const auto& msg : endOutput(*out)) std::printf("%s\n", msg.c_str());
 }
 
+
+// Electrons that go from the stream to the beam list and back were not trapped: they quiver in an intense laser pulse
+// across numerics.trap_gamma. The current of the two lists does not join at the hand-over and the beam list deposits a
+// particle once per level, many cells of zeta apart for such electrons: spurious short-wavelength fields (README,
+// "Bubble closure"). Printed once, when the returned ones are at least 100 and 10 % of those on the beam list.
+void Simulation::warnRestreamed(const DiagSums& D) {
+  if (restreamWarned || n_restreamed_trapped < 100) return;
+  size_t n = statsOf(D, SPECIES_TRAPPED).n;
+  for (size_t s = 0; s < cfg.ions.size(); ++s) n += statsOf(D, SPECIES_TRAPPED_IONIZED_BASE - int(s)).n;
+  if (10 * size_t(n_restreamed_trapped) < n) return;
+  restreamWarned = true;
+  std::printf("WARNING: %ld electrons went from the plasma to the beam list and back (%zu are on it now): they are not "
+              "trapped, but quiver in the laser across numerics.trap_gamma = %.4g. This makes spurious short-wavelength "
+              "fields. Set trap_gamma well above 1 + a^2/2 for the largest |a| of the run, which self-steepening and "
+              "self-focusing can raise well above the initial a0 (now |Ex|max = %.3g, 1 + |Ex|max^2/2 = %.3g)\n",
+              n_restreamed_trapped, n, cfg.numerics.trap_gamma, D.maxEx, 1.0 + 0.5 * D.maxEx * D.maxEx);
+}
 
 // After a restart from step N the tables may hold lines of steps > N from the
 // interrupted run: keep the comments and the lines of steps <= N.

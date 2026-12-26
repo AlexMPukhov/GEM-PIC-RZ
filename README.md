@@ -242,6 +242,7 @@ deck of the skill for 3 steps with the real executable. Details and the result o
 | `tests/bunch_zstart.sh` | `bunch.z_start`: a bunch loaded later in the run (with its self-field) equals the same bunch loaded at z = 0, to rounding |
 | `tests/thin_ring.sh`, `tests/thin_ring.py`, `tests/thin_ring.deck` | thin, intense, low-γ ring (`beam_consistent`, `theta_stiff`): static and prescribed-expansion rings at γ = 10⁶ against the exact field relations; a 10 kA, γ = 50 ring at rest and on matched orbits in a plasma lens against a long-beam shell model, per backend |
 | `tests/stiff_partition.sh` | `theta_stiff` in the parallel engine with the partition method (team-parallel solves on the GPU; pentadiagonal matrix as the product of two shifted tridiagonal ones, real and complex shifts): regression deck with `theta_stiff` = 1 and 0.3 against the serial banded LU (1e-6 relative), per backend and in the GPU emulation |
+| `tests/trap_return.sh` | electrons that quiver across `numerics.trap_gamma` (steep pulse, \|a\| = 7): short-wavelength E_x against the run with `trap_gamma = 1000`, and the run-time warning; the same warning on 3 MPI ranks |
 | `tests/trap_split.sh` | splitting of heavy trapped macroparticles (`numerics.trap_max_charge`): a limit of 10⁹ pC = `off` (identical), the pieces against the unsplit run (count, total charge, centre of charge, momentum), equal charges on one ray within one cell, serial = OpenMP = GPU emulation, MPI pipeline (1 rank identical, 3 ranks, 3 ranks on the device), the `auto` limit against an independent value |
 | `tests/band_partition.sh` | pentadiagonal solves of the parallel engine by the block partition method (2 × 2 blocks, team-parallel on the GPU): `plasma.smooth_length`, `numerics.beam_smooth_length` (regression deck) and the dielectric slice matrices (dielectric-lined tube, m = 0, 1) against the serial banded LU (1e-6 relative), per backend and in the GPU emulation |
 | `tests/solver_source.cpp` | field solver driven by a prescribed source (no particles): smooth m = 2 currents at 2k (j_z; transverse current of an offset beam at K = −k_u) against a 4× finer radial grid; the deposition weights of `Simulation::deposit` against the exact azimuthal projection (differences only in the first cells near the axis, second order in dr); no spurious radial structure at 1.0 < \|k_r\| < 1.6 µm⁻¹. Also a tool: `solver_source <dr_um> <z\|a\|b> <K/k_u> <steps> <out.txt>` writes one profile |
@@ -1009,10 +1010,43 @@ particles are not smoothed. MPI, OpenMP and the GPU engine give the same results
   (5 … 10 µm) the noise from switching levels disappears at Δ = 2.5 and 1.25 µm (rms 0.0015 … 0.0017).
 - `numerics.trap_gamma = g`: a particle that advances beyond its level is moved to the beam list (trapped) only if
   its γ ≥ g. Electrons in a laser of a0 = 3 quiver with γ ≈ 1 + a0²/2 and v_z ≈ 0.9 c; they advance far beyond Δ
-  while crossing the pulse without being trapped, and with g = 0 (default) are counted as trapped.
+  while crossing the pulse without being trapped, and with g = 0 (default) are counted as trapped. Choose g for the
+  largest |a| of the run, not for the initial a0 (next section).
 - `numerics.theta > 0.5`: an off-centred update of R in s that damps the fast spurious modes by (1 − θ)/θ per
   step. θ = 0.6 gives rms 0.0003 for Δ = 1.25, 2.5 and 5 µm. It is first order in Δ for any oscillating source,
   so it must not be used with undulators.
+
+## Electrons that quiver across `trap_gamma`
+
+**Rule: `numerics.trap_gamma` must lie well above 1 + a²/2 for the largest |a| that the pulse reaches anywhere in the
+run.** Self-steepening and self-focusing can raise |a| well above the initial a0. If the threshold lies inside the quiver
+motion, plasma electrons go to the beam list and back to the stream when they are slower than `vz_min`, without being
+trapped, and the fields get a spurious short-wavelength part.
+
+**Example** (`tests/trap_return.deck` with a wider pulse, waist 20 k0⁻¹ and `r_max` 60 k0⁻¹: steep front, |a| = 7,
+n = 0.01 n_c, Δ = 8 k0⁻¹, cell 0.05 k0⁻¹; rms share of the on-axis E_x above 2.5 k0):
+
+| run | after 48 k0⁻¹ | after 96 k0⁻¹ |
+|---|---|---|
+| `trap_gamma = 1000` (no hand-over) | 0.16 % | 0.13 % |
+| `trap_gamma = 20` | 2.8 % | 3.1 % |
+| 20, Δ = 4, 2, 1 k0⁻¹ | 1.6, 0.65, 0.35 % | |
+| 20, half the ζ cell | 3.4 % | |
+| 20, beam push in sub-steps of 0.5 k0⁻¹ | | 3.5 % |
+
+**Cause:** the current of the two lists does not join. A streaming electron deposits its current along its path in ζ.
+On the beam list it is deposited as a point, once per level. That is right for a trapped electron, which stays at its ζ,
+but an electron quivering with γ − u_z ≈ 1 slips by (1 − v_z)Δ/v_z per step, here 0.7 k0⁻¹ = 14 cells (median): its
+current is a row of points instead of a line. Second, the point at the hand-over level repeats a part of the path that
+the stream has already deposited. An experiment with the deposit changed on the beam list (not in the code) shows that
+both matter: the share after 96 k0⁻¹ is 3.8 % without the repeated part, 2.2 % with the deposit along the path, and
+0.45 % with both. More particles or a finer ζ cell do not help, because electrons of the same phase cross the threshold
+together; a more accurate beam push does not help either. A smaller step does, since the slip is proportional to Δ.
+
+**Warning:** when at least 100 electrons from the stream have returned from the beam list, and at least 10 % of the
+number that is on it, the run prints once `WARNING: … electrons went from the plasma to the beam list and back …` with
+the present |E_x|max and the γ it corresponds to. Repeat such a run with a higher `trap_gamma`. All returns (also those of
+bunch particles) are counted in the last line of the run. Ctest `trap_return_*`.
 
 ## Thin, intense beams: consistent beam sources and per-mode implicitness
 

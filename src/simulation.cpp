@@ -1130,7 +1130,11 @@ void Simulation::pushBeamParticle(Particle& p) {
     for (int sub = 0; sub < nsub && p.status == 0; ++sub) {
       double gm = gammaOf(p);
       double vz = p.uz / gm;
-      if (vz < cfg.numerics.vz_min) { p.status = 3; if (wNew == 0.0) ++n_restreamed; break; }
+      if (vz < cfg.numerics.vz_min) {
+        p.status = 3;
+        if (wNew == 0.0) { ++n_restreamed; if (isTrappedElectron(p.sp)) ++n_restreamed_trapped; }
+        break;
+      }
       double dt = dz / vz;
       double w;
       const int na = zv.cell(p.zeta, w);

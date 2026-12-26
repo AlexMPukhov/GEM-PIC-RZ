@@ -97,8 +97,8 @@ class PipelineRun {
   std::vector<cd> predBelowR, predBelowP;  // filtered beam current of half-cell a-1 (prediction at slice a)
   int pf = 0;                              // passes of the beam-current filter
   int threads = 1;                         // OpenMP threads per rank (numerics.backend = openmp)
-  long long myRestreamed = 0, myTrapped = 0;
-  long baseRestreamed = 0, baseTrapped = 0;
+  long long myRestreamed = 0, myTrapped = 0, myRestreamedTr = 0;  // (Tr: electrons that came from the stream)
+  long baseRestreamed = 0, baseTrapped = 0, baseRestreamedTr = 0;
   std::chrono::steady_clock::time_point t0;
   int stepsDone = 0;
   // host-side profile of the pipelined step (GEMPIC_PROFILE=1): wall time per phase, printed by rank 0 (own and
@@ -204,7 +204,7 @@ class PipelineRun {
     bool on = false, ready = false, ok = true;
     int step = 0, stepNo = 0;
     double s0 = 0;
-    long long re = 0, tr = 0;
+    long long re = 0, tr = 0, rt = 0;
     std::vector<Particle> beam;
     std::vector<double> freed;
     std::vector<std::vector<double>> exitStates;
@@ -421,6 +421,7 @@ void PipelineRun::partition() {
   S.pendingNext.swap(pend);
   baseRestreamed = (r == 0) ? S.n_restreamed : 0;
   baseTrapped = (r == 0) ? S.n_trapped_total : 0;
+  baseRestreamedTr = (r == 0) ? S.n_restreamed_trapped : 0;
   // distributed storage: every rank keeps (and has built) only the slices and half-cells [sa, sb) of its block
   // and ghosts; all current arrays of a rank share one layout (filterBeam indexes the halo / front arrays like c1b)
   const int M = S.M, N = S.g.N;
@@ -556,7 +557,11 @@ bool PipelineRun::pushBeamParticle(Particle& p, const Fields& F0, const Fields* 
     if (p.zeta < lowZ) { p.sub = sub; return true; }
     double gm = gammaOf(p);
     const double vz = p.uz / gm;
-    if (vz < num.vz_min) { p.status = 3; if (count) ++myRestreamed; break; }
+    if (vz < num.vz_min) {
+      p.status = 3;
+      if (count) { ++myRestreamed; if (isTrappedElectron(p.sp)) ++myRestreamedTr; }
+      break;
+    }
     const double dt = pdz / vz;
     double w;
     const int na = S.zv.cell(p.zeta, w);
@@ -712,23 +717,24 @@ void PipelineRun::step(Buffer& F) {
     eng->pushBeams(L, lowZ, 0.0, cont);
     const size_t nOwn = S.beam.size();
     for (size_t i = 0; i < L.size(); ++i) {
-      if (L[i].status == 3) ++myRestreamed;
+      if (L[i].status == 3) { ++myRestreamed; if (isTrappedElectron(L[i].sp)) ++myRestreamedTr; }
       if (cont[i]) continued(L[i], i >= nOwn);
       else afterPush(L[i], i >= nOwn);
     }
   } else if (threads > 1) {
     // the push of every particle is independent; the bookkeeping follows in the serial order
     std::vector<char> cont(S.beam.size());
-    long long restreamed = 0;
+    long long restreamed = 0, restreamedTr = 0;
 #if defined(_OPENMP)
-#pragma omp parallel for num_threads(threads) schedule(static) reduction(+ : restreamed)
+#pragma omp parallel for num_threads(threads) schedule(static) reduction(+ : restreamed, restreamedTr)
 #endif
     for (long long i = 0; i < (long long)S.beam.size(); ++i) {
       Particle& p = S.beam[size_t(i)];
       cont[size_t(i)] = push(p, false) ? 1 : 0;
-      if (p.status == 3) ++restreamed;
+      if (p.status == 3) { ++restreamed; if (isTrappedElectron(p.sp)) ++restreamedTr; }
     }
     myRestreamed += restreamed;
+    myRestreamedTr += restreamedTr;
     for (size_t i = 0; i < S.beam.size(); ++i) {
       if (cont[i]) continued(S.beam[i], false);
       else afterPush(S.beam[i], false);
@@ -1521,6 +1527,7 @@ void PipelineRun::sendDiag(int k, const DiagJob* job) {
   putDiag(B, job ? job->D : S.diagSums(a, b));
   B.put(job ? job->re : myRestreamed);
   B.put(job ? job->tr : myTrapped);
+  B.put(job ? job->rt : myRestreamedTr);
   if (files || ck) B.putVec(S.beam);
   if (ck) {
     B.putVec(S.pendingNext);
@@ -1550,7 +1557,7 @@ void PipelineRun::sendDiag(int k, const DiagJob* job) {
 // appended, so that rank 0 never holds more than two blocks
 void PipelineRun::reportStep(int k, const DiagJob* job) {
   DiagSums D = job ? job->D : S.diagSums(a, b);
-  long long re = job ? job->re : myRestreamed, tr = job ? job->tr : myTrapped;
+  long long re = job ? job->re : myRestreamed, tr = job ? job->tr : myTrapped, rt = job ? job->rt : myRestreamedTr;
   const bool files = !job && filesAt(k), ck = !job && checkpointAt(k), lasy = !job && lasyAt(k),
              fields = files || ck || lasy;
   std::vector<Particle> gbeam, gpend;
@@ -1563,6 +1570,7 @@ void PipelineRun::reportStep(int k, const DiagJob* job) {
     addDiag(B, D);
     re += B.get<long long>();
     tr += B.get<long long>();
+    rt += B.get<long long>();
     if (files || ck) {
       const std::vector<Particle> pb = B.getVec<Particle>();
       gbeam.insert(gbeam.end(), pb.begin(), pb.end());
@@ -1576,6 +1584,7 @@ void PipelineRun::reportStep(int k, const DiagJob* job) {
   }
   S.n_restreamed = baseRestreamed + long(re);
   S.n_trapped_total = baseTrapped + long(tr);
+  S.n_restreamed_trapped = baseRestreamedTr + long(rt);
   S.report(D, files);  // console and tables (S.externalOutput: no files)
   if (!fields) { std::fflush(stdout); return; }
 
@@ -1671,6 +1680,7 @@ void PipelineRun::dueDiag(int j) {
   dj.s0 = S.s0;
   dj.re = myRestreamed;
   dj.tr = myTrapped;
+  dj.rt = myRestreamedTr;
   dj.beam = S.beam;
   dj.freed = S.freedCharge;
   if (r == 0) dj.exitStates = S.exitStates;
@@ -1883,7 +1893,7 @@ void PipelineRun::syncEvent(int K, double za, double zb) {
   comm::waitAll();
   const int last = lastStep;
   halo.clear();
-  myRestreamed = myTrapped = 0;
+  myRestreamed = myTrapped = myRestreamedTr = 0;
   devSynced = false;
   meanReady = frontMean = false;
   meanOut = Buffer();

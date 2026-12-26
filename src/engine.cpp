@@ -40,7 +40,7 @@ constexpr int WAITING = STATUS_WAITING;
 
 // counters in device memory
 enum { C_STREAM, C_BORN, C_BEAM, C_TMP, C_PNEXT, C_PPREV, C_OVERFLOW, C_TRAP, C_COUNT };  // C_TRAP: MPI block
-enum { L_RESTREAM, L_TRAPPED, L_COUNT };
+enum { L_RESTREAM, L_TRAPPED, L_RESTREAM_TRAPPED, L_COUNT };
 
 // ---------------------------------------------------------------- views
 struct W {
@@ -670,7 +670,12 @@ GEM_HD inline void pushBeamParticle(const Params& P, const FieldsV& F, Particle&
   for (int sub = 0; sub < nsub && p.status == 0; ++sub) {
     double gm = gammaOf(p);
     const double vz = p.uz / gm;
-    if (vz < P.vz_min) { p.status = 3; par::atomicAddU64(&lcnt[L_RESTREAM], 1ULL); break; }
+    if (vz < P.vz_min) {
+      p.status = 3;
+      par::atomicAddU64(&lcnt[L_RESTREAM], 1ULL);
+      if (isTrappedElectron(p.sp)) par::atomicAddU64(&lcnt[L_RESTREAM_TRAPPED], 1ULL);
+      break;
+    }
     const double dt = dz / vz;
     double w;
     const int na = P.zv.cell(p.zeta, w);
@@ -2181,7 +2186,8 @@ Engine::Engine(Simulation& s) : sim(s), st((par::initDevice(), new EngineState))
   E.pprev.reserve(std::max<size_t>(1, sim.pendingNext.size()));
   par::upload(E.pprev.data(), sim.pendingNext.data(), sim.pendingNext.size());
   const unsigned long long lc[dev::L_COUNT] = {(unsigned long long)sim.n_restreamed,
-                                               (unsigned long long)sim.n_trapped_total};
+                                               (unsigned long long)sim.n_trapped_total,
+                                               (unsigned long long)sim.n_restreamed_trapped};
   par::upload(E.lcnt.data(), lc, dev::L_COUNT);
   par::fence();
 }
@@ -3434,6 +3440,7 @@ void Engine::download() {
   par::download(lc, E.lcnt.data(), dev::L_COUNT);
   sim.n_restreamed = long(lc[dev::L_RESTREAM]);
   sim.n_trapped_total = long(lc[dev::L_TRAPPED]);
+  sim.n_restreamed_trapped = long(lc[dev::L_RESTREAM_TRAPPED]);
   E.prof.stop(Profile::DOWNLOAD);
 }
 

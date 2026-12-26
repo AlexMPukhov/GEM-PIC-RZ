@@ -1,0 +1,29 @@
+# Electrons that quiver across numerics.trap_gamma without being trapped (tests/trap_return.sh): a pulse with a steep
+# front, as self-steepening makes it, with |a| = 7, so gamma reaches about 1 + a^2/2 = 25. The window ends before the
+# bubble closes: nothing can be trapped, every electron on the beam list is there only because of the threshold.
+grid {
+  lambda0       = 0.8 um
+  m_max         = 1
+  radial_grid   = uniform
+  dr            = 0.5 k0^-1
+  r_max         = 36 k0^-1
+  dzeta         = 0.05 k0^-1
+  window_length = 60 k0^-1
+  dz            = 8 k0^-1
+  z_end         = 72 k0^-1
+}
+laser {
+  a0 = 7
+  waist = 14 k0^-1
+  envelope_function = "zeta > 6.366 um ? exp(-((zeta - 6.366 um) / (0.382 um))^2) : exp(-((zeta - 6.366 um) / (2.55 um))^2)"
+  zeta_center = 50 k0^-1
+}
+plasma {
+  density = 0.01 n_c
+  smooth_length = 1 k0^-1
+  smooth_length_m0 = 3 k0^-1
+  ppc_r = 2
+  ppc_phi = 8
+}
+numerics { iterations = 2; trap_gamma = 20 }
+output { dir = trap_return_out; every = 9; maps = false; particles = false; format = text }

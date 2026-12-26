@@ -104,6 +104,17 @@ documentation is `README.md`. Moved here from `CLAUDE.md` on 2026-12-10, text un
   from the Banded5 factors on the host, BlkV) and solved by the block partition method on all threads; the scalar
   filter (j_z, densities) by the partition method. Found on the way: a host-only helper called in a device lambda
   (nvcc warning 20011) gave a wrong scratch pointer and no smoothing at all on the GPU; that warning is now an error.
+- **Electrons that quiver across trap_gamma** (branch `trap-return-warning`, 2026-12-26; README "Electrons that quiver
+  across `trap_gamma`", ctest trap_return_*). Electrons quivering in a self-steepened pulse crossed trap_gamma = 20, went to
+  the beam list and back and made short-wavelength E_x. Cause (numbers in the README): the beam list deposits a point per
+  level although such an electron slips many zeta cells per step, and the point at the hand-over repeats a part of the
+  path the stream has deposited. Done: run-time warning (Simulation::warnRestreamed, all backends and MPI), docs. The
+  deposit is unchanged. **Open, Alexander's decision (it changes the trapping criterion):** hand a streaming electron over
+  only when its slip per step (1 - v_z) Delta / v_z is at most ~1 zeta cell. In an experiment this gave the result of
+  trap_gamma = 1000 (to the printed digits), with trap_gamma = 20 and with 0. But it also delays real trapping: in tests/trap_split.deck
+  (Delta = 4 um, 10 steps) no electron was handed over, instead of 261 on the list. The limit (1 cell?) needs a real
+  injection case. The alternative, a deposit along the path without the repeated part, leaves 0.45 % (reference 0.13 %)
+  and changes the beam current of all trapped electrons; MPI would need new halo exchange.
 - **Split of heavy trapped macroparticles** (branch `trap-split`, 2026-12-18; numerics.trap_max_charge /
   trap_split_max, README "Heavy trapped macroparticles", ctest trap_split_*, trap_split_mpi). Found while chasing a
   CPU/GPU difference of a chained LWFA stage (trailing-bunch emittances far apart, two runs each):

@@ -29,6 +29,8 @@ constexpr int SPECIES_IONIZED_BASE = -20;
 constexpr int SPECIES_TRAPPED_IONIZED_BASE = -30;
 GEM_HD inline bool isIon(int sp) { return (sp <= SPECIES_ION_BASE && sp > SPECIES_IONIZED_BASE) || sp == SPECIES_TRAPPED_ION; }
 GEM_HD inline bool isIonizationElectron(int sp) { return sp <= SPECIES_IONIZED_BASE && sp > SPECIES_TRAPPED_IONIZED_BASE; }
+// electrons that came from the stream (not a bunch of the deck, not an ion)
+GEM_HD inline bool isTrappedElectron(int sp) { return sp == SPECIES_TRAPPED || sp <= SPECIES_TRAPPED_IONIZED_BASE; }
 GEM_HD inline int ionIndex(int sp) { return SPECIES_ION_BASE - sp; }            // for streaming ions
 GEM_HD inline int ionizedIndex(int sp) { return SPECIES_IONIZED_BASE - sp; }    // for ionization electrons
 
