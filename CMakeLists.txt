@@ -240,6 +240,19 @@ if(GEMPIC_HAVE_MPI AND GEMPIC_HAVE_HDF5)  # MPI pipeline (host and, with the GPU
   endif()
 endif()
 
+# plasma electrons that quiver across numerics.trap_gamma and return from the beam list: run-time warning
+foreach(b IN LISTS GEMPIC_TEST_BACKENDS)
+  add_test(NAME trap_return_${b} COMMAND sh ${CMAKE_SOURCE_DIR}/tests/trap_return.sh $<TARGET_FILE:gempic_rz> ${b})
+endforeach()
+if(TARGET gempic_rz_gpuemu)
+  add_test(NAME trap_return_gpu_emulation COMMAND sh ${CMAKE_SOURCE_DIR}/tests/trap_return.sh
+           $<TARGET_FILE:gempic_rz_gpuemu> openmp)
+endif()
+if(GEMPIC_HAVE_MPI AND GEMPIC_HAVE_HDF5)
+  add_test(NAME trap_return_mpi COMMAND sh ${CMAKE_SOURCE_DIR}/tests/trap_return.sh $<TARGET_FILE:gempic_rz> serial
+           ${MPIEXEC_EXECUTABLE})
+endif()
+
 # launch guard: more launcher tasks than MPI ranks (srun without PMI support) stops the run at once
 add_test(NAME launch_guard COMMAND sh ${CMAKE_SOURCE_DIR}/tests/launch_guard.sh $<TARGET_FILE:gempic_rz>)
 
